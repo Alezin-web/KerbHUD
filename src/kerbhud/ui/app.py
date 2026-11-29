@@ -17,7 +17,8 @@ from ..core.engine import Engine, load_settings, update_settings_file, write_set
 from ..core import visibility
 from ..providers.demo import SCENARIOS
 from ..core.history import TelemetryHistory
-from ..core.layout import MODULES, LayoutStore
+from ..core.sessionlog import SessionLogger
+from ..core.layout import HIDDEN_MODULES, MODULES, LayoutStore
 from ..core.logos import fetch_logos, installed_logos
 from ..core.flags import FlagResolver, fetch_flags
 from ..core.log import get_logger, install_excepthooks, setup_logging
@@ -25,7 +26,7 @@ from ..core.fuel import RESERVE_CHOICES, get_reserve
 from ..core.radar import RANGE_CHOICES, get_range
 from ..core.tireview import PRESSURE_UNITS, get_pressure_unit
 from ..core.settings_schema import apply_patch
-from ..core.paths import data_dir, migrate_legacy_assets, migrate_legacy_config, badges_dir, config_dir, flags_dir, layouts_dir, logos_dir, tracks_dir
+from ..core.paths import data_dir, migrate_legacy_assets, migrate_legacy_config, badges_dir, config_dir, history_dir, flags_dir, layouts_dir, logos_dir, tracks_dir
 from ..core.relative import AHEAD_CHOICES, FIGHT_CHOICES, get_relative_options
 from ..core.standings import (COLUMN_KEYS, COLUMN_LABELS, get_standings_options)
 from ..core.viewmodel import (CHANNEL_LABELS, CHANNELS, HISTORY_CHOICES, TRACE_CHOICES,
@@ -187,6 +188,8 @@ class Tray:
 
         mod_menu = menu.addMenu(tr("Módulos"))
         for mid, spec in MODULES.items():
+            if mid in HIDDEN_MODULES:
+                continue
             a = _act(module_title(mid, spec.title).title(), mod_menu, checkable=True)
             a.setChecked(m.layout.modules[mid].visible)
             a.toggled.connect(lambda on, k=mid: m.set_module_visible(k, on))
@@ -202,6 +205,8 @@ class Tray:
             vis_menu.addAction(a)
         vis_menu.addSeparator()
         for mid, spec in MODULES.items():
+            if mid in HIDDEN_MODULES:
+                continue
             sub_m = vis_menu.addMenu(module_title(mid, spec.title).title())
             grp = QActionGroup(sub_m)
             cur = m.layout.modules[mid].options.get("show_when", visibility.GLOBAL)
@@ -399,6 +404,7 @@ class Tray:
         menu.addAction(tr("Verificar atualizações..."), lambda: self.updates.check() if self.updates else None)
         menu.addAction(tr("Sugerir melhoria..."), self._suggest)
         menu.addAction(tr("Abrir pasta de dados (logos, flags, layouts...)"), self._open_data)
+        menu.addAction(tr("Abrir pasta do histórico de voltas (CSV)"), self._open_history)
         menu.addAction(tr("Abrir pasta de configuração"), self._open_config)
         menu.addAction(tr("Baixar bandeiras dos países (internet)..."), self._download_flags)
         menu.addAction(tr("Abrir pasta de bandeiras"), self._open_flags)
@@ -597,6 +603,12 @@ class Tray:
             os.startfile(str(logos_dir()))  # noqa: S606
 
     @staticmethod
+    def _open_history() -> None:
+        if winapi.IS_WIN:
+            import os
+            os.startfile(str(history_dir()))  # noqa: S606
+
+    @staticmethod
     def _open_data() -> None:
         if winapi.IS_WIN:
             import os
@@ -653,6 +665,8 @@ def run(sim: str = "auto", edit: bool = False, demo_scenario: str | None = None)
     engine = Engine(settings)
     history = TelemetryHistory()
     engine.subscribe(history.on_snapshot)
+    engine.subscribe(SessionLogger(history_dir(), enabled=lambda: bool(engine.settings.get("save_history", True)),
+                                   style=lambda: "en" if get_language() == "en" else "pt-BR").on_snapshot)
     engine.start()
     store = LayoutStore(layouts_dir())
     store.ensure_defaults()

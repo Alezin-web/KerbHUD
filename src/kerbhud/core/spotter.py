@@ -66,8 +66,16 @@ def side_traffic(snap: Snapshot) -> Optional[tuple[int, int]]:
 
 def side_offsets(snap: Snapshot) -> tuple[Optional[float], Optional[float]]:
     """(esquerda, direita): onde está o carro ao lado, em metros à frente (+) ou atrás (-) do meu; None = sem
-    informação (iRacing só diz que há carro, não onde)."""
-    if not snap.connected or snap.side_traffic is not None or snap.pose is None:
+    informação.
+
+    LMU: pela geometria. iRacing: o jogo só diz que há carro de um lado; a posição é ESTIMADA pela distância ao longo da
+    pista (`CarIdxLapDistPct` x comprimento da pista) do carro mais próximo. Se há carro dos DOIS lados não dá para saber
+    qual é qual e fica sem posição (a pílula fica no meio)."""
+    if not snap.connected:
+        return None, None
+    if snap.side_traffic is not None:
+        return _alongside_estimate(snap)
+    if snap.pose is None:
         return None, None
     best: list[Optional[float]] = [None, None]
     for c in snap.cars:
@@ -82,6 +90,76 @@ def side_offsets(snap: Snapshot) -> tuple[Optional[float], Optional[float]]:
             if best[i] is None or abs(fwd) < abs(best[i]):
                 best[i] = fwd
     return best[0], best[1]
+
+
+ALONGSIDE_WINDOW_M = 8.5  # o aviso do iRacing já acende um pouco antes de emparelhar de verdade
+
+
+def _alongside_estimate(snap: Snapshot) -> tuple[Optional[float], Optional[float]]:
+    left, right = snap.side_traffic
+    me, track = snap.player(), snap.session.track_length_m
+    if me is None or not track or me.lap_dist_pct is None or (left > 0) == (right > 0):
+        return None, None  # sem dados, sem carro ao lado ou carros dos dois lados (ambíguo)
+    best: Optional[float] = None
+    for c in snap.cars:
+        if c.is_player or not c.in_session or c.status != CarStatus.RUNNING or c.lap_dist_pct is None:
+            continue
+        fwd = ((c.lap_dist_pct - me.lap_dist_pct + 0.5) % 1.0 - 0.5) * track  # + = à frente de mim
+        if abs(fwd) <= ALONGSIDE_WINDOW_M and (best is None or abs(fwd) < abs(best)):
+            best = fwd
+    return (best, None) if left > 0 else (None, best)
+
+
+MODES = ("together", "separate")
+BAR_W_RANGE = (24, 90)
+GAP_RANGE = (0, 600)
+DESIGN_H = 190.0
+
+
+def get_mode(options: dict) -> str:
+    v = options.get("mode", "together")
+    return v if v in MODES else "together"
+
+
+def _int_in(options: dict, key: str, rng: tuple[int, int], default: int) -> int:
+    try:
+        v = int(options.get(key, default))
+    except (TypeError, ValueError):
+        return default
+    return v if rng[0] <= v <= rng[1] else default
+
+
+def get_bar_w(options: dict) -> int:
+    return _int_in(options, "bar_w", BAR_W_RANGE, 46)
+
+
+def get_gap(options: dict) -> int:
+    return _int_in(options, "gap", GAP_RANGE, 200)
+
+
+def spotter_design_size(options: dict, companion: bool = False) -> tuple[float, float]:
+    """Tamanho de projeto que ABRAÇA as cápsulas (a moldura vermelha fica junto delas): uma cápsula no modo "separadas",
+    as duas com a distância escolhida entre elas no modo "juntas"."""
+    bw = float(get_bar_w(options))
+    if companion or get_mode(options) == "separate":
+        return bw + 8.0, DESIGN_H
+    return 2 * bw + get_gap(options) + 8.0, DESIGN_H
+
+
+STYLES = ("capsule", "classic")
+
+
+def get_style(options: dict) -> str:
+    v = options.get("style", "capsule")
+    return v if v in STYLES else "capsule"
+
+
+def pill_target(off: Optional[float], count: int) -> float:
+    """Onde a pílula fica dentro da cápsula (0 = topo = carro à frente, 1 = base = carro atrás).
+    Sem posição conhecida (carros dos dois lados no iRacing, por exemplo) ela fica no meio, parada."""
+    if off is None:
+        return 0.5
+    return 0.5 - max(-1.0, min(1.0, off / CAR_HALF_LEN_M)) * 0.5
 
 
 class SpotterTracker:

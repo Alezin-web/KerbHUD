@@ -102,6 +102,7 @@ class ModuleWindow(QWidget):
     FIXED_SCALE = False
     #: True = o módulo respeita `options["font"]` (nome de uma fonte instalada)
     USES_FONT_OPTION = False
+    PROPORTIONAL = False  # True = arrastar a borda/canto muda o tamanho mantendo a proporção (a moldura vermelha não "estica")
     PANEL_BG = True  # False = sem quadro de fundo (só o conteúdo, como o Track Map)
     SCALE_PX_MIN, SCALE_PX_MAX = 0.35, 3.0  # limites de px reais por unidade de desenho
 
@@ -416,10 +417,30 @@ class ModuleWindow(QWidget):
         if self.FIXED_SCALE and self._drag_mode != "move" and self._drag_scale:
             self._scale_by_drag(d.x(), d.y())  # borda ou canto do quadrado vermelho = muda a escala (texto + janela)
             return
+        if self.PROPORTIONAL and self._drag_mode != "move":
+            self._resize_proportional(d.x(), d.y())
+            return
         grid = None if (e.modifiers() & Qt.AltModifier) else GRID
         x, y, w, h = compute_drag(self._drag_mode, self._drag_start, d.x(), d.y(),
                                   (self.spec.min_w, self.spec.min_h), grid)
         self.setGeometry(x, y, w, h)
+
+    def _resize_proportional(self, dx: int, dy: int) -> None:
+        """Borda ou canto: a janela cresce/encolhe mantendo a proporção e o lado oposto fica parado; o conteúdo
+        acompanha (a moldura vermelha continua junto do conteúdo, sem esticar só para um lado)."""
+        x, y, w, h = self._drag_start
+        mode = self._drag_mode
+        if "l" in mode or "r" in mode:
+            f = (w + (dx if "r" in mode else -dx)) / max(w, 1)
+        else:
+            f = (h + (dy if "b" in mode else -dy)) / max(h, 1)
+        f = max(f, 0.05)
+        f = max(f, self.spec.min_w / max(w, 1), self.spec.min_h / max(h, 1))
+        nw, nh = int(round(w * f)), int(round(h * f))
+        nx = x if "l" not in mode else x + w - nw
+        ny = y if "t" not in mode else y + h - nh
+        self.setGeometry(nx, ny, nw, nh)
+        self.update()
 
     def _scale_by_drag(self, dx: int, dy: int) -> None:
         """Arrastar uma borda ou um canto muda a escala mantendo a proporção; o lado oposto fica parado.

@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from .liveorder import progress
 from .model import CarState, CarStatus, Snapshot
 from .spotter import relative_xy, same_stretch
 
@@ -91,6 +92,64 @@ def strip_slope(rc: RadarCar) -> float:
     if abs(rc.vy) < 0.5:
         return 0.0
     return max(-MAX_STRIP_SLOPE, min(MAX_STRIP_SLOPE, rc.vx / rc.vy))
+
+
+def _choice(options: dict, key: str, default: str, allowed: tuple[str, ...]) -> str:
+    v = str(options.get(key, default))
+    return v if v in allowed else default
+
+
+CAR_COLOR_MODES = ("class", "lap")
+RING_MODES = ("1", "3", "0")  # anéis de distância: 1 (padrão), 3 ou nenhum
+
+
+def get_car_colors(options: dict) -> str:
+    return _choice(options, "car_colors", "class", CAR_COLOR_MODES)
+
+
+def get_rings(options: dict) -> str:
+    return _choice(options, "rings", "1", RING_MODES)
+
+
+FADE_START = 0.80  # a partir dessa fração do alcance o carro começa a sumir (some por completo na borda)
+
+
+def edge_alpha(distance: float, range_m: float) -> float:
+    """1 no miolo do radar; cai até 0 entre `FADE_START` e 100% do alcance (carros entram e saem sem "pular")."""
+    if range_m <= 0:
+        return 1.0
+    f = distance / range_m
+    if f <= FADE_START:
+        return 1.0
+    return max(0.0, min(1.0, (1.0 - f) / (1.0 - FADE_START)))
+
+
+def lap_kind(rc: RadarCar, snap: Snapshot) -> str:
+    """Situação do carro em relação a mim: "pit", "leader" (líder da prova), "ahead" (voltas à frente), "behind" (voltas
+    atrás) ou "same" (mesma volta). A diferença de voltas desconta a posição na pista, para não errar na linha de chegada."""
+    car, me = rc.car, snap.player()
+    if car.status == CarStatus.PITS:
+        return "pit"
+    if car.position == 1:
+        return "leader"
+    track = snap.session.track_length_m
+    pc, pm = progress(car), (progress(me) if me is not None else None)
+    if not track or pc is None or pm is None:
+        return "same"
+    d = round((pc - pm) - rc.y / track)
+    return "ahead" if d >= 1 else ("behind" if d <= -1 else "same")
+
+
+def car_angle_deg(snap: Snapshot, car: CarState) -> Optional[float]:
+    """Giro do carro, em graus no sentido horário a partir de "para cima" no radar (frente do meu carro). None = sem dado."""
+    pose = snap.pose
+    if pose is None or car.fwd_x is None or car.fwd_z is None:
+        return None
+    rel_fwd = car.fwd_x * pose.forward[0] + car.fwd_z * pose.forward[1]
+    rel_left = car.fwd_x * pose.left[0] + car.fwd_z * pose.left[1]
+    if not (math.isfinite(rel_fwd) and math.isfinite(rel_left)):
+        return None
+    return math.degrees(math.atan2(-rel_left, rel_fwd))
 
 
 @dataclass

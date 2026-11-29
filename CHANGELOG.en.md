@@ -1,3 +1,44 @@
+## 0.18.0
+
+**Radar** (new options in Config, Radar; all can be turned on and off)
+* **Car colors by situation:** leader, same lap, laps ahead, laps behind and car in the pits, instead of the class color (the proximity alert becomes an outline). Optional: the default is still by class.
+* **Distance rings:** 1 (default), 3 or none, with the distance written on each ring if you want; center cross and 45° marks optional; radar background optional.
+* **Cars fade out gradually at the edge** of the range instead of "jumping" in and out.
+* **Cars rotated as they are on track (LMU):** each car is drawn in the direction it really points. On iRacing the game does not provide this, so they stay straight.
+
+**Lap delta and sectors** (new DELTA module in Config)
+* **Delta to your best lap:** big number (green = faster, red = slower) and a bar with ±1/±2/±5 s scale. On iRacing it uses the game's own delta when valid; on LMU (and when the game gives none) it is computed from your best clean lap recorded in the session. With no reference it shows "no reference", never an invented number.
+* **Times and sectors:** current, last and best lap; S1–S3 sectors colored (green = equal/better than your best sector, yellow = slower) and **theoretical best lap** (sum of best sectors). Sectors, bar and theoretical are optional.
+
+**Friction circle and pace** (new modules in Config)
+* **FRICTION CIRCLE:** lateral G x longitudinal G (acceleration up, braking down) with a trail of the last seconds, the recent peak marked and the total G; range (1.5 to 4 G) and trail are configurable. Uses the G the game itself reports; with no G, nothing is drawn.
+* **PACE:** last lap and the average of the last 3 or 5 laps of the car ahead and the car behind (in my class) compared with mine, and how much per lap the gap between us is shrinking (green) or growing (red). Pit or very slow laps are left out of the average.
+
+**Pit estimate and fuel saving** (new modules in Config)
+* **PIT ESTIMATE:** measures each of your stops in the session (time in the pit area and the real LOSS compared with driving on track) and uses the average of the latest stops as the estimate for the next one. It also shows which class position you would rejoin in (cars behind you within the loss would pass you) and how much to refuel. Before the first stop it only uses the loss typed in the options (0 = measured only); otherwise it shows "-".
+* **FUEL SAVING:** how much to burn per lap to reach the end without stopping (level / laps to go + reserve), compared with your measured average ("save X% per lap"), plus a current-lap bar: used so far vs what the target allows. Works with virtual energy on LMU. With no race end defined there is no target.
+
+**Rivals** (new module in Config)
+* **RIVALS:** the cars right ahead of and behind you (up to 5 each side, your class only or all classes) with position, number, name, time gap to you (negative = ahead, positive = behind), last and best lap, how many pit stops they have made and their tire. Pit stops are counted by KerbHUD since it started watching the session (the game does not report them). Each column can be turned on or off; anything the game does not report stays blank.
+
+**Tires in the Standings**
+* Each row's tire is now a **thin ring in the compound color** (red soft, yellow medium, white hard, blue wet, green intermediate), with a black center and no letter, and a thin dark outline so it stays visible over the driver's gold row. The old style (ring with a colored letter) is still available in Config, Standings, "Tire style".
+
+**Capsule spotter**
+* The side-car warning is now a **vertical capsule with an orange outline** and an **inner pill that slides up and down** with the car's position (top = ahead, bottom = behind), moving smoothly; when the car leaves, the capsule fades out. With two cars on the same side two pills appear. On LMU the pill follows the real position; on iRacing the game only says a car is alongside, so the position is estimated from the track distance of the nearest car (with cars on both sides at once it cannot tell which is which and the pill stays in the middle). The old bar is still available in Config, Spotter, "Style".
+* **Spotter: together or separate windows, distance and width:** in Config, Spotter, the **"Windows"** option chooses between **together** (one window with both sides) and **separate** (each side in its own window, to move and size each one wherever you like; when switching, the windows reuse the current position). You can adjust the **distance between the capsules** and the **capsule width**. The **red frame now hugs the capsules** and follows those options; dragging the frame edge or corner resizes **keeping the proportion** (the frame no longer stretches to one side only: the whole spotter grows or shrinks).
+
+**Throttle: peaks only on the line itself**
+* **Removed the purple marking** of downshift peaks (and the white dot that was briefly tested): the peak now shows only on the throttle line itself, at the moment of the downshift. The line is now **thicker** so the thin peaks show up well ("Throttle line thickness" option: thin, normal, thick), in Inputs and Telemetry. The line can also show **what the car received** (default) instead of just the pedal: the **auto-blip** (the throttle the car adds by itself on downshifts) now shows as a peak on the line. The "Throttle line shows" option goes back to the pure pedal whenever you want. On iRacing it comes from `Throttle` and on LMU from `mFilteredThrottle`.
+
+**Lap and stint history in CSV**
+* **Every lap you complete is written to a file** (CSV spreadsheet, opens straight in Excel) in one folder per session under `dados/historico` (named by date, time, sim, track and session). `voltas.csv` has lap, stint, type (normal, pit entry, pit exit), time, sectors, overall and class position, fuel, lap consumption, energy (LMU), tyre, car and time of day; `stints.csv` summarizes each stint (laps, duration, average, best, final fuel, average consumption). Anything the game does not provide is left **blank**, never invented; the consumption of a lap with a refuel is also blank. Files are only written inside KerbHUD's own data folder.
+* In English the CSV uses commas and dots (in Portuguese: semicolons and decimal commas). It can be turned off in Window, "Save lap and stint history (CSV)", and the folder opens from Tools, Open folder (or the tray).
+* **Delta: average of the last 5 laps** (clean laps, from 2 on), optional in Config, Delta.
+
+**First launch**
+* **On first launch KerbHUD now sits in one corner of the screen** (left, about 38% of the width) with **all the race modules already on, just small**, fitted without overlapping and leaving most of the screen free for the game. Turn off what you do not want in Config, or drag and resize to enlarge. The Practice layout was also rearranged so modules do not overlap. Saved layouts are not affected; "Restore default layouts" applies the new arrangement.
+
 ## 0.17.15.2 — Patch: hotfix
 
 **Fixes**

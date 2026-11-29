@@ -131,6 +131,7 @@ def make_lmu_memory(n=3, player=1, with_telem=True):
     tv.mEngineRPM = 7000.0
     tv.mEngineMaxRPM = 8000.0
     tv.mUnfilteredThrottle = 0.75
+    tv.mFilteredThrottle = 0.9
     tv.mUnfilteredBrake = 0.0
     tv.mUnfilteredClutch = 0.0
     tv.mUnfilteredSteering = -0.5
@@ -180,6 +181,7 @@ class TestLmu(unittest.TestCase):
         self.assertAlmostEqual(i.speed_kmh, 180.0)
         self.assertEqual(i.gear, 4)
         self.assertAlmostEqual(i.throttle, 0.75)
+        self.assertAlmostEqual(i.throttle_applied, 0.9)  # o que o carro recebeu (com auto-blip)
         self.assertAlmostEqual(i.steering_deg, -135.0)
         self.assertEqual(i.shift_source, "derived")
         self.assertEqual(snap.profile.source, ProfileSource.UNAVAILABLE)
@@ -251,7 +253,7 @@ IR_VARS = [  # nome, tipo irsdk, count
       ("tempL", "tempM", "tempR", "tempCL", "tempCM", "tempCR", "wearL", "wearM", "wearR", "pressure")],
     ("PlayerCarMyIncidentCount", 2, 1), ("CarIdxTireCompound", 2, 64),
     ("Speed", 4, 1), ("RPM", 4, 1), ("Gear", 2, 1), ("SessionTime", 5, 1), ("YawNorth", 4, 1),
-    ("ThrottleRaw", 4, 1), ("BrakeRaw", 4, 1), ("ClutchRaw", 4, 1),
+    ("ThrottleRaw", 4, 1), ("Throttle", 4, 1), ("BrakeRaw", 4, 1), ("ClutchRaw", 4, 1),
     ("SteeringWheelAngle", 4, 1), ("SteeringWheelAngleMax", 4, 1),
     ("CarIdxLapDistPct", 4, 64), ("CarIdxLapCompleted", 2, 64), ("CarIdxPosition", 2, 64),
     ("CarIdxClassPosition", 2, 64), ("CarIdxF2Time", 4, 64), ("CarIdxOnPitRoad", 1, 64),
@@ -327,7 +329,7 @@ def ir_values():
             ("wearR", 0.7), ("pressure", 190.0))},
         "PlayerCarMyIncidentCount": 6, "CarIdxTireCompound": tire,
         "Speed": 50.0, "RPM": 6500.0, "Gear": 3, "SessionTime": 100.0, "YawNorth": 0.5,
-        "ThrottleRaw": 0.8, "BrakeRaw": 0.1, "ClutchRaw": 1.0,
+        "ThrottleRaw": 0.8, "Throttle": 0.95, "BrakeRaw": 0.1, "ClutchRaw": 1.0,
         "SteeringWheelAngle": math.radians(90), "SteeringWheelAngleMax": math.radians(450),
         "CarIdxLapDistPct": pct, "CarIdxLapCompleted": lapc, "CarIdxPosition": pos,
         "CarIdxClassPosition": cpos, "CarIdxF2Time": f2, "CarIdxOnPitRoad": pit,
@@ -365,6 +367,7 @@ class TestIRacing(unittest.TestCase):
         i = snap.inputs
         self.assertAlmostEqual(i.speed_kmh, 180.0)
         self.assertAlmostEqual(i.throttle, 0.8, places=5)
+        self.assertAlmostEqual(i.throttle_applied, 0.95, places=5)
         self.assertAlmostEqual(i.clutch, 0.0, places=5)  # ClutchRaw=1.0 => pedal solto
         self.assertAlmostEqual(i.steering_deg, -90.0, places=3)  # positivo do SDK = esquerda
         self.assertEqual(i.shift_source, "derived")

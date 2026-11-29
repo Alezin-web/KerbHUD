@@ -47,31 +47,6 @@ class ShiftBlinkTest(unittest.TestCase):
         self.assertTrue(shift_lights(1.0, "sim", 12)[1])
 
 
-class DownshiftTest(unittest.TestCase):
-    def _hist(self, seq):
-        from kerbhud.core.history import downshift_blips
-        h = TelemetryHistory()
-        for k, (gear, thr) in enumerate(seq):
-            h.on_snapshot(Snapshot(sim=Sim.DEMO, connected=True, inputs=Inputs(throttle=thr, gear=gear)), now=k * 0.1)
-        w = h.window(100.0)
-        ids = downshift_blips(w)
-        return [id(s) in ids for s in w]
-
-    def test_blip_after_downshift_is_marked_and_expires(self):
-        flags = self._hist([(4, 0)] + [(3, 0.6)] + [(3, 0)] * 3 + [(3, 0.7)] * 2 + [(3, 0)] * 10 + [(3, 0.7)])
-        self.assertTrue(flags[1])
-        self.assertFalse(flags[2])
-        self.assertTrue(flags[5])      # ainda dentro da janela de 0,8 s
-        self.assertFalse(flags[-1])    # bem depois: não é pico de redução
-
-    def test_blip_before_gear_engages_and_through_neutral(self):
-        flags = self._hist([(4, 0), (4, 0.7), (4, 0.7), (0, 0.6), (0, 0.0), (3, 0.0), (3, 0)])
-        self.assertTrue(flags[1] and flags[2] and flags[3])  # acelerada antes do engate, passando pelo neutro
-
-    def test_upshift_is_not_a_downshift(self):
-        self.assertFalse(any(self._hist([(3, 0.9), (4, 0.9), (4, 0.9)])))
-
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -139,3 +114,56 @@ class LmuFlagsTest(unittest.TestCase):
         t[0] += 30.0
         f.update(True)
         self.assertFalse(f.visible)
+
+
+class RadarPart1Test(unittest.TestCase):
+    def _cars(self):
+        from types import SimpleNamespace as NS
+        from kerbhud.core.model import CarStatus, PlayerPose, SessionState
+        from kerbhud.core.radar import RadarCar
+        me = CarState(idx=0, is_player=True, position=5, laps_completed=3, lap_dist_pct=0.50)
+        snap = Snapshot(sim=Sim.LMU, connected=True, cars=[me], player_idx=0, session=SessionState(track_length_m=5000.0),
+                        pose=PlayerPose(forward=(0.0, 1.0), left=(-1.0, 0.0)))
+        return snap, me, CarStatus, RadarCar
+
+    def test_edge_alpha(self):
+        from kerbhud.core.radar import edge_alpha
+        self.assertEqual(edge_alpha(10, 30), 1.0)
+        self.assertAlmostEqual(edge_alpha(27, 30), 0.5)
+        self.assertEqual(edge_alpha(31, 30), 0.0)
+
+    def test_lap_kind_uses_track_position_not_just_lap_counter(self):
+        from kerbhud.core.radar import lap_kind
+        snap, me, CS, RC = self._cars()
+        same_line = CarState(idx=1, position=6, laps_completed=3, lap_dist_pct=0.505)
+        ahead = CarState(idx=2, position=2, laps_completed=4, lap_dist_pct=0.505)
+        behind = CarState(idx=3, position=8, laps_completed=2, lap_dist_pct=0.505)
+        leader = CarState(idx=4, position=1, laps_completed=3, lap_dist_pct=0.51)
+        pit = CarState(idx=5, position=7, laps_completed=3, lap_dist_pct=0.51, status=CS.PITS)
+        y = 0.005 * 5000.0
+        self.assertEqual(lap_kind(RC(same_line, 0, y), snap), "same")
+        self.assertEqual(lap_kind(RC(ahead, 0, y), snap), "ahead")
+        self.assertEqual(lap_kind(RC(behind, 0, y), snap), "behind")
+        self.assertEqual(lap_kind(RC(leader, 0, y), snap), "leader")
+        self.assertEqual(lap_kind(RC(pit, 0, y), snap), "pit")
+        # cruzando a linha: ele já passou (volta 4, pct 0.001) e eu ainda não (volta 3, pct 0.999): MESMA volta
+        me.laps_completed, me.lap_dist_pct = 3, 0.999
+        near_line = CarState(idx=6, position=6, laps_completed=4, lap_dist_pct=0.001)
+        self.assertEqual(lap_kind(RC(near_line, 0, 0.002 * 5000.0), snap), "same")
+
+    def test_car_angle(self):
+        from kerbhud.core.radar import car_angle_deg
+        snap, me, CS, RC = self._cars()  # minha frente = (0, 1), esquerda = (-1, 0)
+        straight = CarState(idx=1, fwd_x=0.0, fwd_z=1.0)
+        self.assertAlmostEqual(car_angle_deg(snap, straight), 0.0)
+        right = CarState(idx=2, fwd_x=1.0, fwd_z=0.0)  # aponta para a minha DIREITA: gira 90° no sentido horário
+        self.assertAlmostEqual(car_angle_deg(snap, right), 90.0)
+        left = CarState(idx=3, fwd_x=-1.0, fwd_z=0.0)
+        self.assertAlmostEqual(car_angle_deg(snap, left), -90.0)
+        self.assertIsNone(car_angle_deg(snap, CarState(idx=4)))
+
+    def test_option_getters_fall_back(self):
+        from kerbhud.core.radar import get_car_colors, get_rings
+        self.assertEqual(get_car_colors({"car_colors": "xx"}), "class")
+        self.assertEqual(get_rings({"rings": "3"}), "3")
+        self.assertEqual(get_rings({"rings": 9}), "1")

@@ -608,7 +608,9 @@ class TestStandingsLayout(unittest.TestCase):
         """Nos layouts padrão (1920x1080) o nome do piloto fica com tamanho real confortável."""
         for make in PRESETS:
             lay = make()
-            for mid, name_px, floor in (("standings", ST_NAME_PX, 16.0), ("relative", rel_core.NAME_FONT_PX, 15.0)):
+            compact = lay.name == "Corrida"  # o 1º uso agrupa tudo num canto: módulos menores de propósito
+            for mid, name_px, floor in (("standings", ST_NAME_PX, 9.0 if compact else 16.0),
+                                        ("relative", rel_core.NAME_FONT_PX, 9.0 if compact else 15.0)):
                 st = lay.modules[mid]
                 if not st.visible:
                     continue

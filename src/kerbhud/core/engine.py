@@ -35,6 +35,7 @@ DEFAULT_SETTINGS = {
     "my_country": None,  # ex.: "br": mostra a SUA bandeira (o LMU não informa o país dos pilotos)
     "show_window_at_startup": True,  # abre a janela principal ao iniciar (false = só o ícone da bandeja)
     "close_to_tray": True,  # fechar a janela principal = minimizar para a bandeja
+    "save_history": True,  # grava as voltas e stints em CSV (pasta "dados/historico"); só escreve na pasta do próprio KerbHUD
     "remember_window": True,  # lembra posição e tamanho da janela principal
     "window_geometry": None,  # [x, y, largura, altura]
     "guide_seen": False,  # o guia de uso já foi mostrado (1ª abertura)

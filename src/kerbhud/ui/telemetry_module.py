@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 
-from ..core.history import Sample, decimate_columns, downshift_blips
+from ..core.history import Sample, decimate_columns, get_throttle_source, get_throttle_width, throttle_of
 from ..core.viewmodel import (CHANNEL_SHORT, enabled_lanes, get_channels, get_history_s,
                               lane_layout, nice_ceiling, speed_unit, speed_value, steer_label)
 from ..core.i18n import tr
@@ -48,7 +48,7 @@ class TelemetryModule(ModuleWindow):
         ts = [s.t for s in samples]
         kmult = 2.2369362921 if units == "mph" else 3.6
         cols = {
-            "throttle": ([s.throttle for s in samples], 1.0, 0.0),
+            "throttle": ([throttle_of(s, get_throttle_source(self.options)) for s in samples], 1.0, 0.0),
             "brake": ([s.brake for s in samples], 1.0, 0.0),
             "clutch": ([s.clutch for s in samples], 1.0, 0.0),
             "steering": ([s.steering for s in samples], 0.5, 0.5),  # -1..1 -> 0..1
@@ -70,13 +70,11 @@ class TelemetryModule(ModuleWindow):
             for ch in chans:
                 vals, vmul, voff = cols[ch]
                 dts, dvs = decimate_columns(ts, vals, max(1, int(lw)))
-                plot_series(p, dts, dvs, vmul, voff, COLORS[ch], x, y, lw, lh, t0, seconds)
+                plot_series(p, dts, dvs, vmul, voff, COLORS[ch], x, y, lw, lh, t0, seconds,
+                            get_throttle_width(self.options) if ch == "throttle" else 2.0)
                 if self.options.get("abs_tc_alert", True) is not False and ch in ("brake", "throttle"):
                     flag = (lambda s: s.abs_on) if ch == "brake" else (lambda s: s.tc_on)  # ABS no freio, TC no acelerador
                     plot_flag_runs(p, samples, lambda s, c=ch: getattr(s, c), flag, theme.GOLD, x, y, lw, lh, t0, seconds)
-                if self.options.get("downshift_marks", True) is not False and ch == "throttle":  # picos ao reduzir a marcha
-                    blips = downshift_blips(samples)
-                    plot_flag_runs(p, samples, lambda s: s.throttle, lambda s: id(s) in blips, theme.PURPLE, x, y, lw, lh, t0, seconds)
             p.restore()
             self._lane_labels(p, lane_id, x, y, lh, scale, units)
         self._gutter(p, lanes, rects, samples[-1], units, plot_w)

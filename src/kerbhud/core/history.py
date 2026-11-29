@@ -15,30 +15,30 @@ from typing import Optional
 from .model import Sim, Snapshot
 
 
-DOWNSHIFT_BEFORE_S = 0.5  # a acelerada pode vir um pouco ANTES de a marcha engatar (ponta-calcanhar)
-DOWNSHIFT_AFTER_S = 0.8   # ou depois
+THROTTLE_WIDTHS = (2.2, 3.0, 4.0)  # espessura da linha do acelerador: fina, normal, grossa
 
 
-def downshift_blips(samples) -> set:
-    """ids das amostras em que o acelerador está pressionado junto de uma redução de marcha (pico da redução).
+def get_throttle_width(options: dict) -> float:
+    try:
+        v = float(options.get("throttle_width", 3.0))
+    except (TypeError, ValueError):
+        return 3.0
+    return v if v in THROTTLE_WIDTHS else 3.0
 
-    A redução vale mesmo passando pelo neutro (embreagem) e a acelerada pode vir um pouco antes ou depois da troca,
-    por isso é calculada sobre a janela de amostras e não amostra a amostra."""
-    times, last = [], 0
-    for s in samples:
-        if s.gear >= 1:
-            if last >= 2 and s.gear < last:
-                times.append(s.t)
-            last = s.gear
-    if not times:
-        return set()
-    out, k = set(), 0
-    for s in samples:
-        while k < len(times) - 1 and times[k] + DOWNSHIFT_AFTER_S < s.t:
-            k += 1
-        if s.throttle > 0.05 and any(t - DOWNSHIFT_BEFORE_S <= s.t <= t + DOWNSHIFT_AFTER_S for t in times[max(0, k - 1):k + 2]):
-            out.add(id(s))
-    return out
+
+THROTTLE_SOURCES = ("applied", "pedal")
+
+
+def get_throttle_source(options: dict) -> str:
+    v = options.get("throttle_source", "applied")
+    return v if v in THROTTLE_SOURCES else "applied"
+
+
+def throttle_of(s: "Sample", source: str) -> float:
+    """Valor do acelerador para a linha: o que o CARRO recebeu (com auto-blip nas reduções) ou só o pedal."""
+    if source == "applied" and s.throttle_applied is not None:
+        return s.throttle_applied
+    return s.throttle
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,7 @@ class Sample:
     abs_on: bool = False
     tc_on: bool = False
     lock: bool = False
+    throttle_applied: Optional[float] = None
 
 
 class TelemetryHistory:
@@ -77,7 +78,7 @@ class TelemetryHistory:
             t = time.monotonic() if now is None else now
             self._buf.append(Sample(t, i.throttle, i.brake, i.clutch, i.speed_ms, i.rpm,
                                     i.steering, i.rpm_max, i.steering_deg, i.gear,
-                                    i.abs_active is True, i.tc_active is True, i.lockup is True))
+                                    i.abs_active is True, i.tc_active is True, i.lockup is True, i.throttle_applied))
             cutoff = t - self.max_seconds
             while self._buf and self._buf[0].t < cutoff:
                 self._buf.popleft()

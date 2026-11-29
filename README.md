@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/img/hero.png" alt="KerbHUD — overlay de sim racing para iRacing e Le Mans Ultimate" width="100%">
+<img src="docs/img/hero-canto.png" alt="KerbHUD — overlay de sim racing para iRacing e Le Mans Ultimate" width="70%">
 
 [![Latest release](https://img.shields.io/github/v/release/Alezin-web/KerbHUD?style=for-the-badge&color=e10600&label=download)](https://github.com/Alezin-web/KerbHUD/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Alezin-web/KerbHUD/total?style=for-the-badge&color=1f1f24)](https://github.com/Alezin-web/KerbHUD/releases)
@@ -21,17 +21,30 @@ O nome vem do **kerb**, a zebra vermelha e branca na beira da pista. *(Antes cha
 
 ### ✨ Destaques
 
-- 🪟 **12 módulos, cada um na sua janela:** transparentes, sem borda, sempre no topo e click-through, então nunca atrapalham o jogo.
+- 🪟 **18 módulos, cada um na sua janela:** transparentes, sem borda, sempre no topo e click-through, então nunca atrapalham o jogo.
 - 🎛️ **Janela principal simples:** liga/desliga cada módulo, ajusta as opções e escolhe quando ele aparece, tudo num lugar só. Fechar a janela minimiza para a bandeja.
 - 📐 **Layouts:** move e redimensiona no modo de edição, salva quantos layouts quiser e troca por atalho, até no meio da corrida.
 - 👁️ **Aparece só quando deve:** *Sempre*, *Só na pista* ou *Só na garagem*, com fade ao aparecer e ao sumir.
-- 🟡 **ABS/TC e travamento no Inputs:** o painel e a linha do freio ficam dourados quando o ABS ou o TC atuam, e um ponto azul marca a roda travando. Dá para escolher o volante (estilos prontos ou a sua imagem). Os picos do acelerador ao reduzir a marcha aparecem em roxo no gráfico.
+- 🟡 **ABS/TC e travamento no Inputs:** o painel e a linha do freio ficam dourados quando o ABS ou o TC atuam, e um ponto azul marca a roda travando. Dá para escolher o volante (estilos prontos ou a sua imagem). Os picos do acelerador ao reduzir a marcha aparecem na própria linha do acelerador.
+- 📊 **Delta, ritmo, pit e combustível:** delta de volta com setores e média das últimas 5 voltas, círculo de atrito, ritmo de quem está à frente e atrás, rivais, estimativa de pit e economia de combustível.
+- 🗂️ **Histórico em CSV:** cada volta e cada stint são gravados em planilha (abre direto no Excel), numa pasta por sessão.
 - 🖱️ **Barra de tarefas livre:** enquanto você usa a barra de tarefas, a bandeja ou um menu, o overlay sai da frente.
 - 🔄 **Atualização com um clique:** o programa confere o GitHub, verifica o arquivo e instala. Suas logos, bandeiras e layouts nunca são tocados.
 - 🧪 **Modo DEMO:** teste tudo sem abrir o jogo (bem sinalizado; dado real nunca é inventado).
 - 🌎 **Português e inglês.**
 
-<img src="docs/img/modulos-pt.png" alt="Os 12 módulos do KerbHUD" width="100%">
+### 🖥️ Todos os módulos na tela
+
+<img src="docs/img/tela-completa.png" alt="Todos os módulos do KerbHUD na tela (modo DEMO)" width="100%">
+
+### 🆕 Novidades da 0.18
+
+<img src="docs/img/novidades.png" alt="Novidades da versão 0.18 / What's new in 0.18" width="100%">
+
+- **Primeira abertura:** o KerbHUD já abre agrupado num canto da tela, com todos os módulos da corrida ligados e pequenos; é só arrastar e redimensionar, ou desligar o que não quiser.
+- **Spotter:** cápsula com pílula que segue o carro, em janelas juntas ou separadas, com distância e largura ajustáveis.
+- **Radar:** cor pela situação do carro, anéis de distância, fade na borda e carros girados como na pista (LMU).
+- **Histórico em CSV:** `voltas.csv` e `stints.csv` por sessão em `dados\historico`; o que o jogo não informa fica em branco. Dá para desligar em **Janela**.
 
 ### ⬇️ Baixar e instalar
 
@@ -113,17 +126,30 @@ The name comes from the **kerb**, the red-and-white rumble strip at the edge of 
 
 ### ✨ Highlights
 
-- 🪟 **12 modules, each in its own window:** transparent, borderless, always on top and click-through, so they never get in the way of the game.
+- 🪟 **18 modules, each in its own window:** transparent, borderless, always on top and click-through, so they never get in the way of the game.
 - 🎛️ **Simple main window:** turn each module on/off, adjust its options and choose when it appears, all in one place. Closing it minimizes to the tray.
 - 📐 **Layouts:** move and resize in edit mode, save as many layouts as you want and switch with a hotkey, even mid-race.
 - 👁️ **Shows up only when it should:** *Always*, *On track only* or *In the garage only*, with a fade in and out.
-- 🟡 **ABS/TC and wheel lock-up in Inputs:** the panel and the brake line turn gold when ABS or TC act, and a blue dot marks a locking wheel. Pick the steering wheel (built-in styles or your own image). Throttle blips on downshifts show in purple on the graph.
+- 🟡 **ABS/TC and wheel lock-up in Inputs:** the panel and the brake line turn gold when ABS or TC act, and a blue dot marks a locking wheel. Pick the steering wheel (built-in styles or your own image). Throttle blips on downshifts show on the throttle line itself.
+- 📊 **Delta, pace, pit and fuel:** lap delta with sectors and a 5-lap average, friction circle, pace of the cars ahead and behind, rivals, pit estimate and fuel saving.
+- 🗂️ **CSV history:** every lap and every stint is written to a spreadsheet (opens straight in Excel), in one folder per session.
 - 🖱️ **Taskbar friendly:** while you use the taskbar, the tray or a menu, the overlay steps aside.
 - 🔄 **One-click updates:** the program checks GitHub, verifies the file and installs it. Your logos, flags and layouts are never touched.
 - 🧪 **DEMO mode:** try everything without opening the game (clearly marked; real data is never invented).
 - 🌎 **Português and English.**
 
-<img src="docs/img/modulos-en.png" alt="The 12 KerbHUD modules" width="100%">
+### 🖥️ All modules on screen
+
+<img src="docs/img/tela-completa.png" alt="All KerbHUD modules on screen (DEMO mode)" width="100%">
+
+### 🆕 What's new in 0.18
+
+<img src="docs/img/novidades.png" alt="What's new in version 0.18 / Novidades da 0.18" width="100%">
+
+- **First launch:** KerbHUD opens grouped in one corner of the screen, with all the race modules on and small; just drag and resize, or turn off what you do not want.
+- **Spotter:** capsule with a pill that follows the car, in joined or separate windows, with adjustable distance and width.
+- **Radar:** colour by the car's situation, distance rings, edge fade and cars rotated as on track (LMU).
+- **CSV history:** `voltas.csv` and `stints.csv` per session in `dados\historico`; anything the game does not provide is left blank. It can be turned off in **Window**.
 
 ### ⬇️ Download and install
 

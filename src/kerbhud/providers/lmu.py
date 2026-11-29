@@ -18,10 +18,12 @@ from typing import Optional
 
 from ..core.assists import lockup
 from ..core.sectorflags import FinishWatch, SectorFlagWatch
+from ..core.laptiming import LapRaw, LapTimer
 from ..core.shiftlearn import ShiftLearner
 from ..core.heading import MotionHeading, OriCalibrator, TurnSense
 from ..core.memory import MappingBoundsError, MappingNotFound, MemoryView, Opener, open_named_mapping
 from ..core.model import (
+    G_MS2,
     CAP_BEST_LAST_LAP, CAP_CAR_NUMBER, CAP_CLASS, CAP_ENERGY, CAP_GAPS, CAP_INPUTS,
     CAP_PROFILE_RANKS, CAP_SHIFT_LIGHTS_DERIVED, CAP_STANDINGS, CAP_STEERING_ANGLE, CAP_TIRE,
     CAP_TRACKMAP_PCT, CAP_TRACKMAP_XY, CAP_CONTACT, CAP_DAMAGE, CAP_FLAGS, CAP_FUEL, CAP_POSE, CAP_TIRE_DETAIL, CarDamage, ContactState,
@@ -161,6 +163,7 @@ class LmuProvider(Provider):
         self._ori_cal = OriCalibrator()
         self._turn = TurnSense()
         self._shift = ShiftLearner()
+        self._lap_timer = LapTimer()
         self._sectors = SectorFlagWatch()
         self._finish = FinishWatch()
         self._extra: dict[int, tuple[Optional[str], Optional[float]]] = {}  # mID -> (pneu, energia%)
@@ -185,6 +188,7 @@ class LmuProvider(Provider):
         self._turn = TurnSense()
         self._sectors.reset()
         self._finish.reset()
+        self._lap_timer.reset()
         self._extra, self._extra_at = {}, 0.0
         return True
 
@@ -308,6 +312,11 @@ class LmuProvider(Provider):
             else:
                 status = CarStatus.RUNNING
             pct = (v.mLapDist / track_len) % 1.0 if track_len else None
+            try:
+                pose_v = player_pose(v.mOri)
+            except (AttributeError, IndexError, TypeError, ValueError):
+                pose_v = None
+            fwd = pose_v.forward if pose_v is not None else None  # para o radar girar o carro como ele está na pista
             car = CarState(
                 idx=i,
                 driver_name=_clean_name(_txt(v.mDriverName)),
@@ -328,6 +337,8 @@ class LmuProvider(Provider):
                 is_player=bool(v.mIsPlayer),
                 world_x=float(v.mPos.x),
                 world_z=float(v.mPos.z),
+                fwd_x=fwd[0] if fwd else None,
+                fwd_z=fwd[1] if fwd else None,
                 vehicle_raw=" ".join(x for x in (vname, _txt(v.mVehFilename)) if x) or None,
             )
             car.tire, car.energy_pct = self._extra.get(int(v.mID), (None, None))
@@ -437,14 +448,30 @@ class LmuProvider(Provider):
         if self._ori_cal.n:
             debug["pose_candidatos"] = " | ".join(f"{k} {v:.2f}" for k, v in self._ori_cal.top()) + f" | n={self._ori_cal.n}"
             debug["pose_giro_volante"] = round(self._turn.evidence, 2)  # |valor| >= 0,6: o lado esquerdo vem do volante
+        timing = self._timing(me_v, telem, cars, player_idx, track_name)
         return Snapshot(
-            sim=Sim.LMU, connected=True, session=session, inputs=inputs, cars=cars,
+            sim=Sim.LMU, connected=True, session=session, inputs=inputs, cars=cars, timing=timing,
             player_idx=player_idx, profile=profile, capabilities=frozenset(caps), fuel=fuel, damage=damage, contact=contact, tires=tires, pose=pose,
             in_garage=(next((c.status == CarStatus.GARAGE for c in cars if c.is_player), None)),  # VERIFICAR no jogo
             warnings=warnings,
             status_text="Le Mans Ultimate conectado" if active else "LMU conectado (sem sessão ativa)",
             debug=debug,
         )
+
+    def _timing(self, me_v, telem, cars: list[CarState], player_idx: Optional[int], track_name: Optional[str]):
+        """Delta/setores do piloto a partir do tempo na volta que o jogo informa. A troca de setor é detectada pela MUDANÇA de
+        `mSector` (a numeração do jogo é estranha, então só a troca importa). O LMU não informa delta próprio."""
+        me = next((c for c in cars if c.idx == player_idx), None)
+        if me_v is None or me is None or me.lap_dist_pct is None:
+            return None
+        # a telemetria atualiza muito mais que o scoring: tempo da volta = relógio da sessão - início da volta
+        cur = float(telem.mElapsedTime - telem.mLapStartET) if telem is not None else float(me_v.mTimeIntoLap)
+        if not (cur >= 0.0) or cur > 36000.0:
+            return None
+        raw = LapRaw(lap=int(me.laps_completed or 0), pct=float(me.lap_dist_pct), current_s=cur,
+                     last_s=me.last_lap, best_s=me.best_lap, sector_marker=int(me_v.mSector),
+                     in_pit=bool(me_v.mInPits), key=f"{track_name}|{me.vehicle_raw}")
+        return self._lap_timer.update(raw)
 
     def _apply_shift(self, i: Inputs) -> None:
         """Troca o RPM de referência do LED pelo aprendido nas trocas de marcha (o jogo não informa o do shift light)."""
@@ -479,6 +506,8 @@ class LmuProvider(Provider):
             shift_pct=shift,
             shift_source="derived" if shift is not None else None,
             abs_active=bool(t.mABSActive), tc_active=bool(t.mTCActive),
+            throttle_applied=max(0.0, min(1.0, float(t.mFilteredThrottle))),  # com auto-blip
+            lat_g=-float(t.mLocalAccel.x) / G_MS2, long_g=-float(t.mLocalAccel.z) / G_MS2,  # rF2: +x = esquerda, +z = para trás (VERIFICAR no jogo)
             lockup=lockup(speed, float(t.mUnfilteredBrake), [float(w.mLongitudinalPatchVel) for w in t.mWheels]),
         )
 

@@ -21,6 +21,7 @@ from typing import Any, Optional
 
 from ..core.memory import MappingBoundsError, MappingNotFound, MemoryView, Opener, open_named_mapping
 from ..core.model import (
+    G_MS2,
     CAP_BEST_LAST_LAP, CAP_CAR_MODEL, CAP_CAR_NUMBER, CAP_CLASS, CAP_GAPS, CAP_INCIDENTS, CAP_INPUTS,
     CAP_PROFILE_IRATING, CAP_PROFILE_LICENSE, CAP_SHIFT_LIGHTS_DERIVED,
     CAP_SHIFT_LIGHTS_SIM, CAP_STANDINGS, CAP_STEERING_ANGLE, CAP_TIRE, CAP_TRACKMAP_PCT, CAP_DAMAGE, CAP_FUEL,
@@ -30,6 +31,7 @@ from ..core.model import (
 )
 from ..core.deadreckon import DeadReckoner
 from ..core.flags import country_code
+from ..core.laptiming import LapRaw, LapTimer
 from ..core.livegap import live_gaps
 from ..core.liveorder import LiveOrder
 from ..core.log import get_logger
@@ -117,6 +119,7 @@ class IRacingProvider(Provider):
         self._invert_clutch = invert_clutch
         self._live_positions = live_positions  # corrida: ordem pela posição na pista, não pela oficial (que só muda na linha)
         self._live_order = LiveOrder()
+        self._lap_timer = LapTimer()
 
     # ------------------------------------------------------------------ #
     def hint(self) -> str:
@@ -155,6 +158,7 @@ class IRacingProvider(Provider):
         self._drivers = {}
         self._dead_reckoning.reset()
         self._live_order.reset()
+        self._lap_timer.reset()
 
     # ------------------------------------------------------------------ #
     def _header(self) -> tuple:
@@ -330,8 +334,9 @@ class IRacingProvider(Provider):
                 license_class=lic_class, license_sr=lic_sr, irating=as_int(me.get("IRating")),
                 source=ProfileSource.LIVE,
             )
+        timing = self._timing(buf, cars, player_idx, weekend, dinfo)
         return Snapshot(
-            sim=Sim.IRACING, connected=True, session=session, inputs=inputs, cars=cars,
+            sim=Sim.IRACING, connected=True, session=session, inputs=inputs, cars=cars, timing=timing,
             player_idx=player_idx, profile=profile, capabilities=frozenset(caps), fuel=fuel, damage=damage, tires=tires, side_traffic=side,
             in_garage=(bool(g("IsInGarage")) if g("IsInGarage") is not None else None),  # VERIFICAR no jogo
             driving=self._driving(g("IsOnTrack"), g("IsReplayPlaying")),
@@ -345,6 +350,33 @@ class IRacingProvider(Provider):
                                         "estimada (Speed+YawNorth)" if CAP_PLAYER_XY_ESTIMATED in caps else
                                         "indisponível (faltam Lat/Lon e YawNorth/SessionTime)")},
         )
+
+    # ------------------------------------------------------------------ #
+    def _sector_starts(self) -> list[float]:
+        """Início de cada setor (0..1) segundo o YAML da sessão (SplitTimeInfo). Vazio se o jogo não informar."""
+        secs = (self._yaml.get("SplitTimeInfo") or {}).get("Sectors") or []
+        out = sorted(f for f in (as_float(s.get("SectorStartPct")) for s in secs if isinstance(s, dict)) if f is not None)
+        return [f for f in out if f > 0.0]
+
+    def _timing(self, buf: bytes, cars: list[CarState], player_idx: Optional[int], weekend: dict, dinfo: dict):
+        """Delta, setores e melhor teórica do piloto (só com o que o iRacing informa)."""
+        me = next((c for c in cars if c.idx == player_idx), None)
+        cur = self._get(buf, "LapCurrentLapTime")
+        pct = self._get(buf, "LapDistPct")
+        if me is None or cur is None or pct is None or not (0.0 <= pct <= 1.0) or cur < 0:
+            return None
+        starts = self._sector_starts()
+        gd = self._get(buf, "LapDeltaToBestLap")
+        gd_ok = self._get(buf, "LapDeltaToBestLap_OK")
+        model = (self._drivers.get(player_idx) or {}).get("CarScreenName") if player_idx is not None else None
+        raw = LapRaw(
+            lap=int(me.laps_completed or 0), pct=float(pct), current_s=float(cur),
+            last_s=me.last_lap, best_s=me.best_lap,
+            sector_marker=sum(1 for f in starts if pct >= f) if starts else None,
+            in_pit=bool(self._get(buf, "OnPitRoad", False)),
+            game_delta_s=float(gd) if (gd is not None and gd_ok) else None,
+            key=f"{weekend.get('TrackName')}|{model}")
+        return self._lap_timer.update(raw)
 
     # ------------------------------------------------------------------ #
     def _cars(self, buf: bytes, player_idx: Optional[int], live: bool = False) -> list[CarState]:
@@ -614,4 +646,7 @@ class IRacingProvider(Provider):
             gear=int(g("Gear", 0)), rpm=float(rpm), rpm_max=rpm_max,
             speed_ms=float(g("Speed", 0.0)), shift_pct=shift, shift_source=src, shift_blink=blink,
             abs_active=bool(g("BrakeABSactive", False)) if "BrakeABSactive" in self._vars else None,  # o TC o iRacing não informa
+            throttle_applied=max(0.0, min(1.0, float(g("Throttle", 0.0)))) if "Throttle" in self._vars else None,  # com auto-blip
+            lat_g=-float(g("LatAccel", 0.0)) / G_MS2 if "LatAccel" in self._vars else None,  # iRacing: +Y = esquerda
+            long_g=float(g("LongAccel", 0.0)) / G_MS2 if "LongAccel" in self._vars else None,
         )

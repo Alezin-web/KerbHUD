@@ -14,7 +14,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 
 from ..core.assists import assist_on, pulse
-from ..core.history import downshift_blips
+from ..core.history import get_throttle_source, get_throttle_width, throttle_of
 from ..core.history import decimate_columns
 from ..core.model import Inputs
 from ..core.wheels import get_wheel_image, get_wheel_style, valid_image
@@ -139,7 +139,8 @@ class InputsModule(ModuleWindow):
         if "clutch" in self.visible_pedals():
             series.append(([s.clutch for s in samples], 1.0, 0.0, theme.BLUE, 1.6))
         series.append(([s.brake for s in samples], 1.0, 0.0, theme.RED, 2.2))
-        series.append(([s.throttle for s in samples], 1.0, 0.0, theme.GREEN, 2.2))
+        src = get_throttle_source(self.options)
+        series.append(([throttle_of(s, src) for s in samples], 1.0, 0.0, theme.GREEN, get_throttle_width(self.options)))
         if self.options.get("trace_steering") is True:
             series.append(([s.steering for s in samples], 0.5, 0.5, theme.PURPLE, 1.6))
         p.save()
@@ -149,10 +150,7 @@ class InputsModule(ModuleWindow):
             plot_series(p, dts, dvs, vmul, voff, color, px, py, pw, ph, t0, seconds, width)
         if self.options.get("abs_tc_alert", True) is not False:  # trechos em que o ABS/TC atuou: dourado, na mesma linha
             plot_flag_runs(p, samples, lambda s: s.brake, lambda s: s.abs_on, theme.GOLD, px, py, pw, ph, t0, seconds, 2.6)
-            plot_flag_runs(p, samples, lambda s: s.throttle, lambda s: s.tc_on, theme.GOLD, px, py, pw, ph, t0, seconds, 2.6)
-        if self.options.get("downshift_marks", True) is not False:  # picos do acelerador ao reduzir a marcha
-            blips = downshift_blips(samples)
-            plot_flag_runs(p, samples, lambda s: s.throttle, lambda s: id(s) in blips, theme.PURPLE, px, py, pw, ph, t0, seconds, 2.6)
+            plot_flag_runs(p, samples, lambda s: throttle_of(s, src), lambda s: s.tc_on, theme.GOLD, px, py, pw, ph, t0, seconds, 2.6)
         if self.options.get("lock_alert", True) is not False:  # travamento: pontos azuis FORA das linhas, na faixa do topo
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(theme.BLUE))

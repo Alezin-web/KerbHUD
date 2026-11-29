@@ -8,11 +8,11 @@ import time
 from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 
-from ..core import brands, visibility, winapi
+from ..core import brands, spotter, visibility, winapi
 from ..core.log import get_logger
 from ..core.paths import config_dir
 from ..core.engine import Engine
-from ..core.layout import (MODULES, Layout, LayoutStore, ScreenInfo, pick_screen, pixels_to_rect,
+from ..core.layout import (COMPANIONS, MODULES, design_size, Layout, LayoutStore, ScreenInfo, pick_screen, pixels_to_rect,
                            preset_corrida, rect_to_pixels)
 from ..core.model import Snapshot
 from .context import ModuleContext
@@ -85,7 +85,7 @@ class OverlayManager(QObject):
             x, y, wd, ht = rect_to_pixels(st, MODULES[mid], screens, primary)
             w.setGeometry(x, y, wd, ht)
             w.set_opacity(st.opacity)
-            w.options = st.options  # mesmo dict do layout: mudanças são persistidas
+            w.options = layout.modules[COMPANIONS[mid]].options if mid in COMPANIONS else st.options  # mesmo dict do layout: mudanças são persistidas
             w.set_reference_width(pick_screen(st.screen, screens, primary).w)  # base da escala de texto fixa
             w.fit_min_size()  # monitor de outra proporção: não deixa o conteúdo cortado
             w.set_always_on_top(layout.always_on_top)
@@ -167,7 +167,7 @@ class OverlayManager(QObject):
     # ---- visibilidade / edição ----------------------------------------- #
     def _sync_visibility(self) -> None:
         for mid, w in self.windows.items():
-            want = self.overlay_visible and self.layout.modules[mid].visible
+            want = self.overlay_visible and self._module_visible(mid)
             if want and not self.edit_mode:  # em edição tudo aparece, para poder posicionar
                 want = visibility.allowed(self.module_show_mode(mid), self._last_snap)
             if want and not w.isVisible():
@@ -182,7 +182,16 @@ class OverlayManager(QObject):
             elif not want and w.isVisible():
                 w.fade_hide()  # some com fade-out; `_on_tick` esconde a janela quando termina
 
+    def _module_visible(self, mid: str) -> bool:
+        main = COMPANIONS.get(mid)
+        if main is None:
+            return self.layout.modules[mid].visible
+        # janela de apoio: só existe com o módulo principal ligado e no modo "separados"
+        m = self.layout.modules[main]
+        return m.visible and spotter.get_mode(m.options) == "separate"
+
     def module_show_mode(self, mid: str) -> str:
+        mid = COMPANIONS.get(mid, mid)
         return visibility.effective_mode(self.settings.get("visibility"),
                                          self.layout.modules[mid].options.get("show_when"))
 
@@ -222,7 +231,49 @@ class OverlayManager(QObject):
     def set_option(self, mid: str, key: str, value) -> None:
         self.layout.modules[mid].options[key] = value
         self.windows[mid].update()
+        for comp, main in COMPANIONS.items():
+            if main == mid:
+                if key == "mode":
+                    self._regroup_companion(mid, comp, value)
+                if key in ("mode", "bar_w", "gap"):
+                    self._refit_spotter(mid, comp)
+                self.windows[comp].update()
+                self._sync_visibility()  # a janela de apoio liga/desliga conforme o modo
         self._schedule_save()
+
+    def _regroup_companion(self, main: str, comp: str, mode: str) -> None:
+        """Ao trocar o SPOTTER entre "juntas" e "separadas", reaproveita a posição atual: separando, a janela principal
+        fica com o lado esquerdo e a de apoio assume o lado direito; juntando, a principal volta a cobrir as duas."""
+        try:
+            mx, my, mw, mh = self.windows[main]._geom()
+            cx, cy, cw, ch = self.windows[comp]._geom()
+            if mode == "separate":
+                self.windows[comp].setGeometry(mx + mw - cw, my, cw, mh)
+            elif cx > mx:
+                self.windows[main].setGeometry(mx, my, cx + cw - mx, mh)
+        except (AttributeError, TypeError, ValueError):
+            get_logger().warning("Não foi possível reposicionar as janelas do spotter", exc_info=True)
+
+    def _refit_spotter(self, main: str, comp: str) -> None:
+        """A moldura abraça as cápsulas: depois de mudar modo, largura ou distância, a janela ganha a largura do novo
+        desenho na escala atual (a altura não muda); a esquerda da principal e a borda direita da de apoio ficam."""
+        try:
+            opts = self.layout.modules[main].options
+            mx, my, mw, mh = self.windows[main]._geom()
+            s = mh / design_size(main, opts)[1]
+            if spotter.get_mode(opts) == "separate":
+                cx, cy, cw, ch = self.windows[comp]._geom()
+                right = cx + cw if self.windows[comp].isVisible() else mx + mw
+                nw = max(MODULES[main].min_w, round(design_size(comp, opts)[0] * s))
+                self.windows[main].setGeometry(mx, my, nw, mh)
+                self.windows[comp].setGeometry(right - nw, my, nw, mh)
+            else:
+                nw = max(MODULES[main].min_w, round(design_size(main, opts)[0] * s))
+                self.windows[main].setGeometry(mx, my, nw, mh)
+            self._capture(main)
+            self._capture(comp)
+        except (AttributeError, TypeError, ValueError, ZeroDivisionError):
+            get_logger().warning("Não foi possível reajustar as janelas do spotter", exc_info=True)
 
     def set_column(self, mid: str, key: str, on: bool) -> None:
         """Liga/desliga uma coluna (módulo Standings)."""

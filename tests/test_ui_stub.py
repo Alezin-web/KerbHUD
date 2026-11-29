@@ -237,6 +237,174 @@ class TestUiWithStub(unittest.TestCase):
         p = MagicMock(); spotter.paint_content(p, 420, 110)
         self.assertGreaterEqual(p.drawRoundedRect.call_count, 3)
 
+    def test_delta_module_paints_with_and_without_data(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider
+        win = self.modules.create_module("delta")
+        p = MagicMock(); win.paint_content(p, 360, 190)  # sem snapshot
+        d = DemoProvider("corrida"); base = time.monotonic()
+        for k in range(0, 700, 5):
+            d._t0 = base - k * 0.1
+            win.update_snapshot(d.poll())
+            p = MagicMock(); win.paint_content(p, 360, 190)
+        win.options = {"show_bar": False, "show_sectors": False, "decimals": 2}
+        p = MagicMock(); win.paint_content(p, 360, 190)
+
+    def test_gforce_and_pace_modules_paint(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider
+        gf = self.modules.create_module("gforce")
+        pc = self.modules.create_module("pace")
+        for win, (w, h) in ((gf, (240, 240)), (pc, (360, 150))):
+            p = MagicMock(); win.paint_content(p, w, h)  # sem snapshot
+        d = DemoProvider("corrida"); base = time.monotonic()
+        for k in range(0, 700, 3):
+            d._t0 = base - k * 0.1
+            s = d.poll()
+            for win, (w, h) in ((gf, (240, 240)), (pc, (360, 150))):
+                win.update_snapshot(s)
+                p = MagicMock(); win.paint_content(p, w, h)
+        gf.options = {"trail_s": 0, "show_peak": False, "show_numbers": False, "g_range": 1.5}
+        p = MagicMock(); gf.paint_content(p, 240, 240)
+
+    def test_spotter_capsule_pill_and_style(self):
+        from kerbhud.core.spotter import get_style, pill_target
+        self.assertEqual(get_style({}), "capsule")
+        self.assertEqual(get_style({"style": "classic"}), "classic")
+        self.assertEqual(get_style({"style": "?"}), "capsule")
+        self.assertEqual(pill_target(None, 1), 0.5)  # sem posição conhecida: no meio
+        self.assertEqual(pill_target(99.0, 1), 0.0)  # bem à frente: topo
+        self.assertEqual(pill_target(-99.0, 1), 1.0)  # bem atrás: base
+        self.assertAlmostEqual(pill_target(0.0, 1), 0.5)
+        import time
+        from kerbhud.providers.demo import DemoProvider
+        win = self.modules.create_module("spotter")
+        d = DemoProvider("lmu"); base = time.monotonic()
+        for style in ("capsule", "classic"):
+            win.options = {"style": style}
+            for k in range(0, 400, 4):
+                d._t0 = base - k * 0.1
+                win.update_snapshot(d.poll())
+                p = MagicMock(); win.paint_content(p, 420, 110)
+
+    def test_throttle_line_source_pedal_or_applied(self):
+        from kerbhud.core.history import Sample, get_throttle_source, throttle_of
+        self.assertEqual(get_throttle_source({}), "applied")
+        self.assertEqual(get_throttle_source({"throttle_source": "pedal"}), "pedal")
+        self.assertEqual(get_throttle_source({"throttle_source": "?"}), "applied")
+        mk = lambda applied: Sample(0.0, 0.0, 0.0, 0.0, 50.0, 6000.0, 0.0, 8000.0, 0.0, 3, throttle_applied=applied)
+        self.assertEqual(throttle_of(mk(0.6), "applied"), 0.6)  # auto-blip: o carro recebeu 60% sem o pedal
+        self.assertEqual(throttle_of(mk(0.6), "pedal"), 0.0)
+        self.assertEqual(throttle_of(mk(None), "applied"), 0.0)  # jogo sem o dado: cai no pedal
+
+    def test_throttle_line_width_option(self):
+        from kerbhud.core.history import get_throttle_width
+        self.assertEqual(get_throttle_width({}), 3.0)
+        self.assertEqual(get_throttle_width({"throttle_width": 4}), 4.0)
+        self.assertEqual(get_throttle_width({"throttle_width": 9}), 3.0)
+
+    def test_spotter_frame_hugs_capsules_and_resizes_proportionally(self):
+        from kerbhud.core.layout import design_size
+        self.assertEqual(design_size("spotter", {}), (300.0, 190.0))
+        self.assertEqual(design_size("spotter", {"gap": 0, "bar_w": 30}), (68.0, 190.0))
+        self.assertEqual(design_size("spotter", {"mode": "separate"}), (54.0, 190.0))
+        self.assertEqual(design_size("spotter_right", {"bar_w": 30}), (38.0, 190.0))
+        win = self.modules.create_module("spotter")
+        win.setGeometry(100, 100, 300, 190)
+        win.set_edit_mode(True)
+        win.mousePressEvent(_Ev(299, 189, 399, 289))  # canto inferior direito
+        win.mouseMoveEvent(_Ev(299, 189, 499, 289))  # +100 na largura
+        x, y, w, h = win._geom()
+        self.assertEqual((x, y), (100, 100))
+        self.assertAlmostEqual(w / h, 300 / 190, places=1)  # a proporção se mantém: a moldura não estica para um lado
+        self.assertGreater(h, 190)
+
+    def test_spotter_modes_gap_and_width(self):
+        import time
+        from kerbhud.core.spotter import get_bar_w, get_gap, get_mode
+        self.assertEqual((get_mode({}), get_bar_w({}), get_gap({})), ("together", 46, 200))
+        self.assertEqual(get_mode({"mode": "separate"}), "separate")
+        self.assertEqual(get_mode({"mode": "x"}), "together")
+        self.assertEqual(get_bar_w({"bar_w": 5}), 46)
+        self.assertEqual(get_gap({"gap": 9999}), 200)
+        from kerbhud.providers.demo import DemoProvider
+        d = DemoProvider("lmu"); base = time.monotonic()
+        main = self.modules.create_module("spotter")
+        comp = self.modules.create_module("spotter_right")
+        self.assertEqual(comp.sides, (1,))
+        self.assertEqual(main.sides, (0, 1))
+        main.options = {"mode": "separate"}
+        self.assertEqual(main.sides, (0,))  # separadas: a principal fica com a esquerda
+        comp.options = main.options
+        counts = {}
+        for label, opts in (("juntas", {}), ("gap", {"gap": 120, "bar_w": 60}), ("sep", {"mode": "separate"})):
+            main.options = opts
+            comp.options = opts
+            n = 0
+            for k in range(120, 400, 4):
+                d._t0 = base - k * 0.1
+                s = d.poll()
+                for w in ((main,) if label != "sep" else (main, comp)):
+                    w.update_snapshot(s)
+                    w._alpha = [1.0, 1.0]
+                    p = MagicMock(); w.paint_content(p, 520, 190)
+                    n += p.drawRoundedRect.call_count
+            counts[label] = n
+        self.assertGreater(counts["juntas"], 0)
+        for k in ("gap", "sep"):  # mesma quantidade de cápsulas (separadas: uma em cada janela), só em outro lugar
+            self.assertAlmostEqual(counts[k] / counts["juntas"], 1.0, delta=0.1)
+
+    def test_tire_ring_icon_and_style_option(self):
+        from kerbhud.ui import icons
+        self.assertEqual(icons.get_tire_style({}), "ring")
+        self.assertEqual(icons.get_tire_style({"tire_style": "classic"}), "classic")
+        self.assertEqual(icons.get_tire_style({"tire_style": "x"}), "ring")
+        for letter in "SMHWID":
+            p = MagicMock(); icons.tire_ring(p, 10, 10, letter)
+            self.assertEqual(p.drawEllipse.call_count, 3)  # contorno escuro, anel e centro preto (sem letra)
+            p.drawText.assert_not_called()
+        win = self.modules.create_module("standings")
+        from kerbhud.providers.demo import DemoProvider
+        import time
+        d = DemoProvider("corrida"); d._t0 = time.monotonic() - 20
+        for style in ("ring", "classic"):
+            win.options = {"tire_style": style, "columns": ["tire"]}
+            win.update_snapshot(d.poll())
+            p = MagicMock(); win.paint_content(p, 900, 600)
+
+    def test_rivals_module_paints(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider
+        win = self.modules.create_module("rivals")
+        p = MagicMock(); win.paint_content(p, 520, 230)
+        d = DemoProvider("corrida"); base = time.monotonic()
+        for k in range(0, 700, 7):
+            d._t0 = base - k * 0.1
+            win.update_snapshot(d.poll())
+            p = MagicMock(); win.paint_content(p, 520, 230)
+        win.options = {"scope": "all", "rows_ahead": 5, "rows_behind": 0, "show_last": False, "show_best": False,
+                       "show_pits": False, "show_tire": False}
+        win.update_snapshot(d.poll())
+        p = MagicMock(); win.paint_content(p, 300, 120)
+
+    def test_pit_and_saver_modules_paint(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider
+        pit = self.modules.create_module("pit")
+        sav = self.modules.create_module("saver")
+        for win in (pit, sav):
+            p = MagicMock(); win.paint_content(p, 360, 200)
+        d = DemoProvider("box"); base = time.monotonic()
+        for k in range(0, 700, 4):
+            d._t0 = base - k * 0.1
+            s = d.poll()
+            for win in (pit, sav):
+                win.update_snapshot(s)
+                p = MagicMock(); win.paint_content(p, 360, 200)
+        pit.options = {"manual_loss_s": 22}
+        pit.update_snapshot(s)
+        p = MagicMock(); pit.paint_content(p, 360, 200)
+
     def test_radar_side_glow_and_approach_strip(self):
         import time
         from kerbhud.providers.demo import DemoProvider
@@ -251,6 +419,28 @@ class TestUiWithStub(unittest.TestCase):
             strip = strip or p.drawPath.call_count > 0
         self.assertTrue(glow)   # meia-lua do carro ao lado
         self.assertTrue(strip)  # faixa do carro vindo de trás
+
+    def test_radar_options_rings_colors_heading_and_fade_paint_without_error(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider
+        d = DemoProvider("lmu")
+        for opts in ({"rings": "3", "ring_labels": True, "angle_marks": True, "car_colors": "lap"},
+                     {"rings": "0", "cross": False, "show_background": False, "edge_fade": False, "car_heading": False},
+                     {}):
+            radar = self.modules.create_module("radar")
+            radar.options = opts
+            rotated = ovals = 0
+            for i in range(0, 400, 4):
+                d._t0 = time.monotonic() - i * 0.05
+                radar.update_snapshot(d.poll())
+                p = MagicMock(); radar.paint_content(p, 240, 240)
+                rotated += p.rotate.call_count
+                ovals += p.drawEllipse.call_count
+            self.assertGreater(ovals, 0)
+            if opts.get("car_heading", True):
+                self.assertGreater(rotated, 0)  # os carros do LMU giram pela direção da pista
+            else:
+                self.assertEqual(rotated, 0)
 
     def test_radar_only_shows_when_a_car_is_near_with_fade(self):
         import time
@@ -288,6 +478,7 @@ class TestUiWithStub(unittest.TestCase):
         from kerbhud.providers.demo import DemoProvider
         d = DemoProvider("lmu")
         sp = self.modules.create_module("spotter")
+        sp.options = {"style": "classic"}  # o brilho que sobe pela barra é do estilo clássico
         d._t0 = time.monotonic() - 5.0
         sp.update_snapshot(d.poll())
         self.assertFalse(sp.is_animating)  # livre: nada aceso, nada animando
@@ -379,6 +570,41 @@ class TestUiWithStub(unittest.TestCase):
             self.assertGreaterEqual(w.height(), int(im.DESIGN_H * w.fixed_scale_px()))
             self.assertGreaterEqual(w.width(), int(im.MIN_W * w.fixed_scale_px()))
 
+    def test_spotter_separate_mode_shows_companion_window_and_regroups(self):
+        om = self.om
+        screens = [self.ScreenInfo("S1", 0, 0, 1920, 1080)]
+        om.current_screens = lambda: (screens, "S1")
+        engine = MagicMock()
+        engine.latest.return_value = self.snap
+        with tempfile.TemporaryDirectory() as d:
+            store = self.LayoutStore(Path(d) / "layouts")
+            store.ensure_defaults()
+            mgr = om.OverlayManager(engine, store, {"ui_hz": 60})
+            lay = store.load("Corrida")
+            lay.modules["spotter"].visible = True  # no padrão do 1º uso o spotter vem desligado
+            store.save(lay)
+            mgr.load_active()
+            comp = mgr.windows["spotter_right"]
+            self.assertFalse(comp.isVisible())  # juntas (padrão): sem janela de apoio
+            mgr.windows["spotter"].setGeometry(100, 100, 520, 190)
+            mgr.set_option("spotter", "mode", "separate")
+            self.assertTrue(comp.isVisible())
+            mx, my, mw, mh = mgr.windows["spotter"]._geom()
+            cx, cy, cw, ch = comp._geom()
+            self.assertEqual(mw, 54)  # a moldura abraça UMA cápsula (46 + 8) na escala atual (altura 190 = escala 1)
+            self.assertEqual(cx + cw, 100 + 520)  # a de apoio assumiu a borda direita
+            self.assertIs(comp.options, mgr.layout.modules["spotter"].options)  # mesmas opções
+            mgr.set_module_visible("spotter", False)
+            self.assertFalse(comp.isVisible() and not comp.fading_out)  # desligar o módulo some com as duas
+            mgr.set_module_visible("spotter", True)
+            mgr.set_option("spotter", "mode", "together")
+            self.assertEqual(mgr.windows["spotter"]._geom()[2], 300)  # juntou: a moldura abraça as duas (2x46 + 200 + 8)
+            mgr.set_option("spotter", "gap", 100)
+            self.assertEqual(mgr.windows["spotter"]._geom()[2], 200)  # mudou a distância: a moldura acompanha
+            mgr.set_option("spotter", "bar_w", 60)
+            self.assertEqual(mgr.windows["spotter"]._geom()[2], 228)
+            self.assertFalse(comp.isVisible() and not comp.fading_out)
+
     def test_manager_end_to_end(self):
         om = self.om
         screens = [self.ScreenInfo("S1", 0, 0, 1920, 1080)]
@@ -392,8 +618,8 @@ class TestUiWithStub(unittest.TestCase):
             mgr.load_active()
             vis = {mid: w.isVisible() for mid, w in mgr.windows.items()}
             self.assertEqual(vis, {"standings": True, "relative": True, "inputs": True,
-                                   "telemetry": False, "trackmap": True, "fuel": True, "damage": True, "tires": True,
-                                   "spotter": True, "radar": True, "digflag": True, "status": True})
+                               "telemetry": False, "trackmap": True, "fuel": True, "damage": True, "tires": True,
+                               "spotter": True, "spotter_right": False, "radar": True, "delta": True, "gforce": True, "pace": True, "pit": True, "saver": True, "rivals": True, "digflag": True, "status": True})
             self.assertEqual(store.get_active(), "Corrida")
             # dados chegam às janelas visíveis
             mgr._on_tick()
@@ -592,7 +818,7 @@ class TestUiWithStub(unittest.TestCase):
         self.assertTrue(any(theme.GOLD in b for b in brushes) or p.setPen.called)
         self.assertGreater(p.drawPath.call_count, 3)  # trecho dourado do freio por cima da linha
         # desligado em Config: nada de dourado nem de pulsar
-        win.options = {"abs_tc_alert": False, "lock_alert": False, "downshift_marks": False}
+        win.options = {"abs_tc_alert": False, "lock_alert": False}
         p = MagicMock(); win.paint_content(p, 620, 112)
         self.assertFalse(win.is_animating)
         self.assertEqual(p.drawPath.call_count, 3)
@@ -739,7 +965,7 @@ class TestUiWithStub(unittest.TestCase):
             tray = MagicMock()
             win = mw.MainWindow(tray, mgr, engine, settings, lambda k, v: saved.__setitem__(k, v),
                                 lambda: quit_calls.append(1))
-            self.assertEqual(win.modules_panel.rows.keys(), mw.MODULES.keys())
+            self.assertEqual(set(win.modules_panel.rows), set(mw.MODULES) - set(mw.HIDDEN_MODULES))  # janelas de apoio ficam ocultas
             ctl = MagicMock(); ctl.state, ctl.message, ctl.available, ctl.listeners = "idle", "", None, []
             win.set_updates(ctl)  # barra de atualização ligada ao controlador
             self.assertEqual(len(ctl.listeners), 2)  # barra de versão + faixa de "nova versão"
@@ -800,6 +1026,7 @@ class TestUiWithStub(unittest.TestCase):
         logos = self.FakeLogos()
         win = self.modules.create_module("standings", ModuleContext(logos=logos))
         win.snapshot = self.snap  # DEMO: corrida por tempo, 3 classes
+        win.options = {"tire_style": "classic"}  # o estilo clássico desenha a letra do composto
         helmets = []
         orig = icons.helmet
         icons.helmet = lambda *a, **k: helmets.append(a)
@@ -878,6 +1105,7 @@ class TestUiWithStub(unittest.TestCase):
         logos = self.FakeLogos()
         win = self.modules.create_module("standings", ModuleContext(logos=logos))
         win.snapshot = T4.snap(cars, me=1)  # meu carro tem NRG: a coluna existe
+        win.options = {"tire_style": "classic"}  # o estilo clássico desenha a letra do composto
         p = MagicMock(); win.paint_content(p, *win.design_size())
         t = self._texts(p)
         for expected in ("Pole Sitter", "1.8k", "A", "S", "80%", "1:40.000", "1:41.000", "12", "1.5k"):

@@ -14,8 +14,8 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 
 from ..core.classes import class_style
-from ..core.radar import (SHOW_M_CORE, RadarSmoother, approaching_from_behind, get_range, proximity, radar_view, side_levels,
-                          strip_slope)
+from ..core.radar import (SHOW_M_CORE, RadarSmoother, approaching_from_behind, car_angle_deg, edge_alpha, get_car_colors,
+                          get_range, get_rings, lap_kind, proximity, radar_view, side_levels, strip_slope)
 from . import theme
 from .module_base import ModuleWindow, make_font
 
@@ -25,6 +25,7 @@ HOLD_S = 1.5    # ...e some depois desse tempo sem ninguém perto
 FADE_S = 0.3    # duração do fade ao aparecer/sumir
 SIDE_EDGE_M = 2.4  # a meia-lua nasce a essa distância lateral do meu carro
 _ALERT = {1: "#ffd400", 2: "#ff4a1f"}  # amarelo = atenção, vermelho-alaranjado = perigo (pela distância)
+_LAP_COLORS = {"leader": "#7cff3a", "same": "#f2f2f2", "ahead": "#ff5ccb", "behind": "#35a8ff", "pit": "#8a8f98"}
 
 
 class RadarModule(ModuleWindow):
@@ -79,7 +80,7 @@ class RadarModule(ModuleWindow):
         cx, cy = w / 2, h / 2
         range_m = get_range(self.options)
         v = self._smoother.frame() if self.snapshot is not None else radar_view(None, range_m)
-        self._grid(p, cx, cy, r)  # painel + anéis + cruz
+        self._grid(p, cx, cy, r, range_m, self.options)  # painel + anéis + cruz
         if not v.available:
             p.setPen(QColor(theme.GRAY))
             p.setFont(make_font(13, True))
@@ -98,7 +99,7 @@ class RadarModule(ModuleWindow):
             if approaching_from_behind(rc):  # faixa de aproximação: do carro dele, para a frente
                 self._strip(p, cx, cy, r, s, rc, proximity(rc))
         for rc in sorted(v.cars, key=lambda c: -c.distance):
-            self._car(p, cx + rc.x * s, cy - rc.y * s, s, rc, self.snapshot)
+            self._car(p, cx + rc.x * s, cy - rc.y * s, s, rc, self.snapshot, range_m)
         p.restore()
         # meu carro, por cima de tudo
         p.setPen(QPen(QColor(theme.WHITE), 2.0))
@@ -110,18 +111,36 @@ class RadarModule(ModuleWindow):
             p.drawText(QRectF(cx - r, cy + r - 22, 2 * r, 18), Qt.AlignCenter, "lado estimado")
 
     @staticmethod
-    def _grid(p: QPainter, cx: float, cy: float, r: float) -> None:
-        """Painel redondo translúcido, anel externo, anel do meio e cruz."""
-        bg = QColor(theme.PANEL)
-        bg.setAlphaF(0.55)
-        p.setPen(QPen(QColor(theme.LINE), 2.0))
-        p.setBrush(bg)
+    def _grid(p: QPainter, cx: float, cy: float, r: float, range_m: float, options: dict) -> None:
+        """Painel redondo translúcido (opcional), anéis de distância, cruz e marcas de 45°."""
+        if options.get("show_background", True) is not False:
+            bg = QColor(theme.PANEL)
+            bg.setAlphaF(0.55)
+            p.setPen(QPen(QColor(theme.LINE), 2.0))
+            p.setBrush(bg)
+        else:
+            p.setPen(QPen(QColor(theme.LINE), 1.5))
+            p.setBrush(Qt.NoBrush)
         p.drawEllipse(QPointF(cx, cy), r, r)
         p.setPen(QPen(QColor(theme.LINE), 1.0))
         p.setBrush(Qt.NoBrush)
-        p.drawEllipse(QPointF(cx, cy), r / 2, r / 2)
-        p.drawLine(QPointF(cx - r, cy), QPointF(cx + r, cy))
-        p.drawLine(QPointF(cx, cy - r), QPointF(cx, cy + r))
+        rings = get_rings(options)
+        fracs = {"1": (0.5,), "3": (1 / 3, 2 / 3), "0": ()}[rings]
+        for f in fracs:
+            p.drawEllipse(QPointF(cx, cy), r * f, r * f)
+        if options.get("ring_labels", False) is True and fracs:
+            p.setPen(QColor(theme.GRAY))
+            p.setFont(make_font(9, False))
+            for f in fracs + (1.0,):
+                p.drawText(QRectF(cx + 2, cy - r * f - 1, 40, 12), Qt.AlignLeft | Qt.AlignVCenter, f"{range_m * f:.0f} m")
+            p.setPen(QPen(QColor(theme.LINE), 1.0))
+        if options.get("cross", True) is not False:
+            p.drawLine(QPointF(cx - r, cy), QPointF(cx + r, cy))
+            p.drawLine(QPointF(cx, cy - r), QPointF(cx, cy + r))
+        if options.get("angle_marks", False) is True:
+            k = r * 0.7071
+            p.drawLine(QPointF(cx - k, cy - k), QPointF(cx + k, cy + k))
+            p.drawLine(QPointF(cx - k, cy + k), QPointF(cx + k, cy - k))
 
     @staticmethod
     def _side_glow(p: QPainter, cx: float, cy: float, r: float, s: float, side: str, level: int) -> None:
@@ -170,11 +189,28 @@ class RadarModule(ModuleWindow):
         p.setBrush(QBrush(grad))
         p.drawPath(path)
 
-    @staticmethod
-    def _car(p: QPainter, x: float, y: float, s: float, rc, snap) -> None:
+    def _car(self, p: QPainter, x: float, y: float, s: float, rc, snap, range_m: float) -> None:
         car = rc.car
         level = proximity(rc)
-        color = QColor(_ALERT[level] if level else class_style(car.class_name, car.class_color, snap.sim).color)
-        p.setPen(QPen(QColor("#050506"), 1.2))
+        by_lap = get_car_colors(self.options) == "lap"
+        if by_lap:  # cor pela situação; o alerta de proximidade vira contorno
+            color = QColor(_LAP_COLORS[lap_kind(rc, snap)])
+            outline = QPen(QColor(_ALERT[level]), 2.0) if level else QPen(QColor("#050506"), 1.2)
+        else:
+            color = QColor(_ALERT[level] if level else class_style(car.class_name, car.class_color, snap.sim).color)
+            outline = QPen(QColor("#050506"), 1.2)
+        fade = edge_alpha(rc.distance, range_m) if self.options.get("edge_fade", True) is not False else 1.0
+        angle = car_angle_deg(snap, car) if self.options.get("car_heading", True) is not False else None
+        if fade < 1.0:
+            p.save()
+            p.setOpacity(p.opacity() * fade)
+        p.save()
+        p.translate(x, y)
+        if angle is not None:
+            p.rotate(angle)
+        p.setPen(outline)
         p.setBrush(color)
-        p.drawRoundedRect(QRectF(x - CAR_W_M * s / 2, y - CAR_L_M * s / 2, CAR_W_M * s, CAR_L_M * s), 3, 3)
+        p.drawRoundedRect(QRectF(-CAR_W_M * s / 2, -CAR_L_M * s / 2, CAR_W_M * s, CAR_L_M * s), 3, 3)
+        p.restore()
+        if fade < 1.0:
+            p.restore()

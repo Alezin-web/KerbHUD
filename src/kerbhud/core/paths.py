@@ -93,6 +93,13 @@ DATA_DIR_NAME = "dados"
 ASSET_DIRS = ("logos", "flags", "badges", "layouts", "tracks")
 
 
+def history_dir() -> Path:
+    """Pasta do histórico de voltas e stints (CSV), uma subpasta por sessão. Fica em `dados`: o atualizador não mexe."""
+    d = data_dir() / "historico"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def data_dir() -> Path:
     """Pasta `dados` (dentro da raiz do KerbHUD) que reúne logos, flags, badges, layouts e tracks.
 

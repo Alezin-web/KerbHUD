@@ -33,6 +33,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional
 
+from ..core.laptiming import LapRaw, LapTimer
 from ..core.model import (
     CAP_BEST_LAST_LAP, CAP_CAR_MODEL, CAP_CAR_NUMBER, CAP_CLASS, CAP_ENERGY, CAP_GAPS, CAP_INCIDENTS,
     CAP_CONTACT, CAP_DAMAGE, CAP_FLAGS, CAP_FUEL, CAP_POSE, CAP_SIDE_TRAFFIC, CAP_TIRE_DETAIL, CAP_INPUTS,
@@ -238,6 +239,18 @@ DEMO_FEATURES: dict[str, str] = {
     "picos_do_acelerador_ao_reduzir_a_marcha": "corrida",
     "led_de_rpm_igual_ao_do_jogo_iracing": "corrida",
     "led_de_rpm_aprende_a_troca_no_lmu": "corrida",
+    "delta_de_volta_e_setores": "corrida",
+    "historico_de_voltas_e_stints_em_csv": "corrida",
+    "media_das_ultimas_5_voltas": "corrida",
+    "melhor_volta_teorica": "corrida",
+    "circulo_de_atrito": "corrida",
+    "ritmo_de_quem_esta_na_frente_e_atras": "corrida",
+    "rivais_a_frente_e_atras": "corrida",
+    "pneus_em_anel_no_standings": "corrida",
+    "spotter_capsula_com_pilula": "lmu",
+    "spotter_janelas_separadas_distancia_e_largura": "lmu",
+    "estimativa_de_pit": "box",
+    "combustivel_economizando": "box",
     "digflag_lmu_amarela_nao_fica_presa": "corrida",
     "digflag_lmu_bandeira_de_chegada": "corrida",
     "overlays_mais_fluidas": "corrida",
@@ -265,6 +278,10 @@ DEMO_FEATURES: dict[str, str] = {
     "radar_alerta_carro_vindo_de_tras": "lmu",
     "radar_meia_lua_lateral": "lmu",
     "radar_so_aparece_com_carro_perto": "lmu",
+    "radar_cor_pela_situacao_do_carro": "lmu",
+    "radar_aneis_de_distancia_e_marcas": "lmu",
+    "radar_carros_somem_na_borda": "lmu",
+    "radar_carros_girados_como_na_pista": "lmu",
     "pneus_tres_zonas_e_volta": "corrida",
     "spotter_animacao_carro_ao_lado": "lmu",
     "spotter_barras_com_posicao_do_carro": "lmu",
@@ -323,6 +340,7 @@ class DemoProvider(Provider):
         self.scenario = scenario if scenario in SCENARIOS else "tour"
         self._player_idx = 0
         self._layout_cache: dict[str, dict] = {}
+        self._lap_timer = LapTimer()
 
     # ---- controle ------------------------------------------------------- #
     def set_scenario(self, name: str) -> None:
@@ -396,6 +414,25 @@ class DemoProvider(Provider):
         self._layout_cache[st.key] = info
         return info
 
+    # ---- tempos de volta (DEMO) ----------------------------------------- #
+    @staticmethod
+    def _lap_factor(lap_n: int) -> float:
+        """Cada volta do DEMO é um pouco mais rápida ou lenta que a média (para o delta e os setores variarem)."""
+        return 1.0 + 0.012 * math.cos(lap_n * 1.3 + 0.5)
+
+    def _timing(self, st, me, info, player_key):
+        if me is None:
+            return None
+        pace = info[player_key]["pace"]
+        frac = me.lap_dist_pct or 0.0
+        n = me.laps_completed or 0
+        a = 0.03 * math.sin(n * 2.3 + 1.0)  # em que parte da volta ele ganha/perde tempo
+        cur = pace * self._lap_factor(n) * (frac + a * math.sin(2 * math.pi * frac) / (2 * math.pi))
+        prev = [pace * self._lap_factor(k) for k in range(n)]
+        raw = LapRaw(lap=n, pct=frac, current_s=cur, last_s=prev[-1] if prev else None, best_s=min(prev) if prev else None,
+                     sector_marker=int(frac * 3), in_pit=(me.status == CarStatus.PITS), key=f"demo|{st.key}")
+        return self._lap_timer.update(raw)
+
     # ---- snapshot ------------------------------------------------------- #
     def poll(self) -> Optional[Snapshot]:
         t_script = self._now()
@@ -421,7 +458,8 @@ class DemoProvider(Provider):
         if player_key in dists:
             for k, t0, t1, side in st.side_events:
                 if k in dists and t0 <= local < t1:
-                    dists[k] = dists[player_key] - 1.0
+                    # o carro emparelhado vai do à frente (+4 m) até o atrás (-4 m): o spotter mostra a pílula subindo e descendo
+                    dists[k] = dists[player_key] + 4.0 * math.cos(math.pi * (local - t0) / (t1 - t0))
                     sides[k] = side
 
         for k, t0, t1 in st.approach_events:  # chega por trás (de 45 m a 3 m) e depois recua
@@ -501,6 +539,8 @@ class DemoProvider(Provider):
                 country=None if st.lmu_style else e.country,
                 world_x=x if st.lmu_style else (_estimated_xy(true_x, true_z, d)[0] if k == player_key else None),
                 world_z=z if st.lmu_style else (_estimated_xy(true_x, true_z, d)[1] if k == player_key else None),
+                fwd_x=_dir(pct)[0] if st.lmu_style else None,  # o radar gira os carros pela direção da pista
+                fwd_z=_dir(pct)[1] if st.lmu_style else None,
             ))
         # posição na classe, pela posição geral
         for c in sorted(cars, key=lambda c: c.position or 0):
@@ -508,6 +548,7 @@ class DemoProvider(Provider):
             c.class_position = cls_pos[c.class_name or ""]
 
         me = next((c for c in cars if c.is_player), None)
+        timing = self._timing(st, me, info, player_key)
         fuel = self._fuel(st, info, player_key, local, me)
         damage = self._damage(st, local, me)
         contact = self._contact(st, local, me)
@@ -558,7 +599,7 @@ class DemoProvider(Provider):
         return Snapshot(
             sim=Sim.DEMO, connected=True, is_demo=True,
             session=session, inputs=inputs, cars=cars, player_idx=self._player_idx if me else None,
-            fuel=fuel, damage=damage, contact=contact, tires=tires, pose=pose, side_traffic=side_traffic,
+            fuel=fuel, damage=damage, contact=contact, tires=tires, pose=pose, side_traffic=side_traffic, timing=timing,
             in_garage=bool(me and me.status == CarStatus.GARAGE),
             driving=bool(me and me.status not in (CarStatus.GARAGE, CarStatus.OUT)),
             profile=profile, capabilities=frozenset(caps),
@@ -657,4 +698,5 @@ class DemoProvider(Provider):
             shift_pct=_clamp((rpm - 7200) / 900), shift_source="derived",
             abs_active=brake > 0.55, tc_active=throttle > 0.75 and phase < 0.34,  # só no DEMO: aparece o aviso dourado
             lockup=brake > 0.93,
+            lat_g=steer * 2.4, long_g=0.7 * throttle - 1.7 * brake,
         )

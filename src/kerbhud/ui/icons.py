@@ -194,6 +194,27 @@ def tire(p: QPainter, cx: float, cy: float, letter: str) -> None:
     p.drawText(QRectF(cx - 10, cy - 10, 20, 20), Qt.AlignCenter, letter[:1])
 
 
+TIRE_STYLES = ("ring", "classic")
+
+
+def get_tire_style(options: dict) -> str:
+    v = options.get("tire_style", "ring")
+    return v if v in TIRE_STYLES else "ring"
+
+
+def tire_ring(p: QPainter, cx: float, cy: float, letter: str) -> None:
+    """Pneu: anel FINO na cor do composto, centro preto e SEM letra (a cor já diz o composto)."""
+    color = compound_color(letter)
+    r = 10.0
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor("#000000"))
+    p.drawEllipse(QPointF(cx, cy), r + 1.0, r + 1.0)  # contorno escuro fino: o anel continua visível sobre o dourado
+    p.setBrush(QColor(color))
+    p.drawEllipse(QPointF(cx, cy), r, r)
+    p.setBrush(QColor("#000000"))
+    p.drawEllipse(QPointF(cx, cy), r - 2.2, r - 2.2)
+
+
 class LogoCache:
     """Logotipos REAIS das marcas, lidos de `<pasta>/<chave>.<ext>` (png, webp, jpg ou svg).
 

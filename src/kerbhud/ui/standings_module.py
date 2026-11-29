@@ -348,7 +348,10 @@ class StandingsModule(ModuleWindow):
                 icons.pos_change(p, rect, row.pos_change)
         elif key == "tire":
             if row.tire:
-                icons.tire(p, c.x + c.w / 2, cy, row.tire)
+                if icons.get_tire_style(self.options) == "classic":
+                    icons.tire(p, c.x + c.w / 2, cy, row.tire)
+                else:
+                    icons.tire_ring(p, c.x + c.w / 2, cy, row.tire)
         elif key == "laps":
             p.setPen(white)
             p.setFont(fit_font(p, row.laps_text, NUM2_FONT_PX, c.w - 8, True))  # encolhe só se não couber

@@ -81,6 +81,9 @@ class DriverProfile:
     notes: list[str] = field(default_factory=list)
 
 
+G_MS2 = 9.80665  # aceleração da gravidade, para converter m/s² em G
+
+
 @dataclass
 class Inputs:
     throttle: float = 0.0  # 0..1 (pedal pressionado)
@@ -98,6 +101,9 @@ class Inputs:
     abs_active: Optional[bool] = None  # ABS atuando agora (None = o simulador não informa)
     tc_active: Optional[bool] = None  # controle de tração atuando agora (None = não informa)
     lockup: Optional[bool] = None  # roda travando (derivado no LMU; None = não dá para saber)
+    lat_g: Optional[float] = None  # força lateral em G; positivo = o carro acelera para a DIREITA (curva à direita); None = não informa
+    throttle_applied: Optional[float] = None  # acelerador que o carro recebeu (inclui auto-blip e corte do TC); None = não informa
+    long_g: Optional[float] = None  # força longitudinal em G; positivo = acelerando, negativo = freando; None = não informa
 
     @property
     def speed_kmh(self) -> float:
@@ -133,6 +139,8 @@ class CarState:
     license: Optional[str] = None  # ex.: "A 3.45"
     world_x: Optional[float] = None  # metros (somente LMU)
     world_z: Optional[float] = None
+    fwd_x: Optional[float] = None  # direção da frente do carro no mundo (vetor unitário x/z; somente LMU)
+    fwd_z: Optional[float] = None
     license_class: Optional[str] = None  # R, D, C, B, A, P (iRacing)
     license_sr: Optional[float] = None  # Safety Rating numérico (iRacing)
     tire: Optional[str] = None  # composto normalizado: S, M, H, W, I... (None = desconhecido)
@@ -241,6 +249,7 @@ class Snapshot:
     tires: Optional[TireSet] = None
     side_traffic: Optional[tuple[int, int]] = None  # (carros à esquerda, à direita) quando o simulador informa
     pose: Optional[PlayerPose] = None
+    timing: Optional[Any] = None  # `core.laptiming.LapTiming` do piloto (delta, setores, melhor teórica); None = sem dado
     in_garage: Optional[bool] = None  # piloto local na garagem (None = o simulador não informa)
     driving: Optional[bool] = None  # piloto DENTRO do carro, dirigindo (False = replay, tela de resultado, entre sessões; None = não informa)
     profile: DriverProfile = field(default_factory=DriverProfile)

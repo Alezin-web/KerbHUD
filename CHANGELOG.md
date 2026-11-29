@@ -1,3 +1,44 @@
+## 0.18.0
+
+**Radar** (novas opções em Config, Radar; tudo ligável e desligável)
+* **Cor dos carros pela situação:** líder, mesma volta, voltas à frente, voltas atrás e carro no pit, em vez da cor da classe (o alerta de proximidade vira contorno). Opcional: o padrão continua pela classe.
+* **Anéis de distância:** 1 (padrão), 3 ou nenhum, com a distância escrita em cada anel se quiser; cruz central e marcas de 45° opcionais; fundo do radar opcional.
+* **Carros somem aos poucos na borda** do alcance, em vez de "pular" para dentro e para fora.
+* **Carros girados como estão na pista (LMU):** cada carro é desenhado na direção real em que aponta. No iRacing o jogo não informa isso, então ficam retos.
+
+**Delta de volta e setores** (novo módulo DELTA em Config)
+* **Delta para a sua melhor volta:** número grande (verde = mais rápido, vermelho = mais lento) e barra com escala ±1/±2/±5 s. No iRacing usa o delta do próprio jogo quando ele é válido; no LMU (e quando o jogo não informa) é calculado a partir da sua melhor volta limpa gravada na sessão. Sem referência, mostra "sem referência", nunca um número inventado.
+* **Tempos e setores:** atual, última e melhor volta; setores S1–S3 coloridos (verde = igual ou melhor que o seu melhor setor, amarelo = mais lento) e **melhor volta teórica** (soma dos melhores setores). Setores, barra e teórica são opcionais.
+
+**Círculo de atrito e ritmo** (novos módulos em Config)
+* **CÍRCULO DE ATRITO:** G lateral x G longitudinal (aceleração em cima, freada embaixo) com rastro dos últimos segundos, pico recente marcado e G total; alcance (1,5 a 4 G) e rastro configuráveis. Usa o G que o próprio jogo informa; sem G, não desenha nada.
+* **RITMO:** última volta e média das últimas 3 ou 5 voltas do carro da frente e do de trás (na minha classe) comparadas com a minha, e quanto por volta a distância entre nós diminui (verde) ou aumenta (vermelho). Voltas de box ou muito lentas ficam fora da média.
+
+**Estimativa de pit e economia de combustível** (novos módulos em Config)
+* **ESTIMATIVA DE PIT:** mede cada parada sua na sessão (tempo nos boxes e a PERDA real em relação a andar na pista) e usa a média das últimas paradas como estimativa da próxima. Mostra também em que posição da classe você voltaria à pista (quem está atrás de você dentro da perda passa) e quanto abastecer. Antes da primeira parada só usa a perda digitada nas opções (0 = só o medido); sem isso fica "-".
+* **ECONOMIA DE COMBUSTÍVEL:** quanto gastar por volta para chegar ao fim sem parar (nível / voltas até o fim + reserva), comparado com o seu consumo médio medido ("economize X% por volta"), e uma barra da volta atual: gasto até agora x o que o alvo permite. Funciona com a energia virtual no LMU. Sem o fim da corrida definido, não há alvo.
+
+**Rivais** (novo módulo em Config)
+* **RIVAIS:** os carros logo à frente e atrás de você (até 5 de cada lado, só da sua classe ou de todas) com posição, número, nome, diferença de tempo até você (negativa = à frente, positiva = atrás), última e melhor volta, quantas paradas nos boxes ele já fez e o pneu. As paradas são contadas pelo KerbHUD desde que ele começou a ver a sessão (o jogo não informa). Cada coluna pode ser ligada ou desligada; o que o jogo não informa fica em branco.
+
+**Pneus no Standings**
+* O pneu de cada linha agora é um **anel fino na cor do composto** (vermelho macio, amarelo médio, branco duro, azul chuva, verde intermediário), com o centro preto e sem letra, e um contorno escuro fino para continuar visível sobre a linha dourada do piloto. O estilo antigo (anel com a letra colorida) continua disponível em Config, Standings, "Estilo do pneu".
+
+**Spotter em cápsula**
+* O aviso de carro ao lado agora é uma **cápsula vertical com contorno laranja** e uma **pílula dentro que sobe e desce** conforme a posição do carro (em cima = à frente, embaixo = atrás), deslizando de forma suave; quando o carro sai, a cápsula some com fade. Com dois carros do mesmo lado aparecem duas pílulas. No LMU a pílula segue a posição real; no iRacing o jogo só diz que há carro ao lado, então a posição é estimada pela distância na pista do carro mais próximo (se houver carro dos dois lados ao mesmo tempo não dá para saber qual é qual e a pílula fica no meio). A barra antiga continua em Config, Spotter, "Estilo".
+* **Spotter: janelas juntas ou separadas, distância e largura:** em Config, Spotter, a opção **"Janelas"** escolhe entre **juntas** (uma janela com os dois lados) e **separadas** (cada lado na sua janela, para mover e dimensionar cada um onde quiser; ao trocar, as janelas aproveitam a posição atual). Dá para ajustar a **distância entre as cápsulas** e a **largura da cápsula**. A **moldura vermelha agora abraça as cápsulas** e muda junto com essas opções; arrastar a borda ou o canto da moldura redimensiona **mantendo a proporção** (a moldura não estica mais só para um lado: o spotter inteiro cresce ou encolhe).
+
+**Acelerador: picos só da própria linha**
+* **Removida a marcação roxa** dos picos de redução de marcha (e o ponto branco que chegou a ser testado): o pico agora aparece apenas na própria linha do acelerador, no instante da redução. A linha ficou **mais grossa** para os picos finos aparecerem bem (opção "Espessura da linha do acelerador": fina, normal, grossa), no Inputs e na Telemetria. Além disso, a linha agora pode mostrar **o que o carro recebeu** (padrão) em vez de só o pedal: o **auto-blip** (a acelerada que o carro dá sozinho ao reduzir a marcha) passa a aparecer como pico na linha. A opção "Linha do acelerador mostra" volta ao pedal puro quando você quiser. No iRacing vem de `Throttle` e no LMU de `mFilteredThrottle`.
+
+**Histórico de voltas e stints em CSV**
+* **Cada volta que você completa é gravada em arquivo** (planilha CSV, abre direto no Excel) numa pasta por sessão em `dados/historico` (nome: data, hora, simulador, pista e sessão). `voltas.csv` traz volta, stint, tipo (normal, entrada no box, saída do box), tempo, setores, posição geral e na classe, combustível, consumo da volta, energia (LMU), pneu, carro e hora; `stints.csv` resume cada stint (voltas, duração, média, melhor, combustível final, consumo médio). O que o jogo não informa fica **em branco**, nunca inventado; o consumo de uma volta com reabastecimento também fica em branco. Os arquivos só são gravados na pasta de dados do próprio KerbHUD.
+* Em português o CSV usa ponto e vírgula e vírgula decimal (abre certo no Excel brasileiro); em inglês, vírgula e ponto. Dá para desligar em Janela, "Salvar histórico de voltas e stints (CSV)", e abrir a pasta em Ferramentas, Abrir pasta (ou pela bandeja).
+* **Delta: média das últimas 5 voltas** (voltas limpas, a partir de 2), opcional em Config, Delta.
+
+**Primeira abertura**
+* **Na primeira abertura o KerbHUD agora aparece num canto da tela** (esquerda, cerca de 38% da largura), com **todos os módulos da corrida já ligados, só que pequenos**, encaixados sem se sobrepor e deixando a maior parte da tela livre para o jogo. É só desligar em Config o que não quiser ou arrastar e redimensionar para aumentar. O layout Treino também foi reorganizado para não ter módulos um por cima do outro. Quem já tem layouts salvos não é afetado; "Restaurar layouts padrão" aplica a nova organização.
+
 ## 0.17.15.2 — Patch: hotfix
 
 **Correções**

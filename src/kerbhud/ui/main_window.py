@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QMainW
 from .. import __version__
 from ..core.i18n import get_language, module_title, tr
 from ..core import visibility
-from ..core.layout import MODULES
+from ..core.layout import HIDDEN_MODULES, MODULES
 from ..core.settings_schema import SIMULATOR_LABELS, SIMULATORS, UNIT_LABELS, UNITS
 from ..providers.demo import SCENARIOS
 from ..core.module_options import has_options
@@ -41,6 +41,8 @@ class ModulesPanel(QWidget):
         inner = QWidget()
         col = QVBoxLayout(inner)
         for mid, spec in MODULES.items():
+            if mid in HIDDEN_MODULES:
+                continue
             row = QHBoxLayout()
             cb = QCheckBox(module_title(mid, spec.title).title())
             cb.toggled.connect(lambda on, k=mid: self._toggle(k, on))
@@ -311,13 +313,15 @@ class MainWindow(QMainWindow):
         folders.addAction(tr("Bandeiras"), t._open_flags)
         folders.addAction(tr("Ícones de rank (LMU)"), t._open_badges)
         folders.addAction(tr("Todos os dados (logos, flags, badges, layouts, tracks)"), t._open_data)
+        folders.addAction(tr("Histórico de voltas e stints (CSV)"), t._open_history)
         folders.addAction(tr("Configuração (settings.json)"), t._open_config)
 
         win = bar.addMenu(tr("Janela"))
         self._flags: dict[str, QAction] = {}
         for key, label in (("show_window_at_startup", "Abrir esta janela ao iniciar"),
                            ("close_to_tray", "Fechar = minimizar para a bandeja"),
-                           ("remember_window", "Lembrar posição e tamanho")):
+                           ("remember_window", "Lembrar posição e tamanho"),
+                           ("save_history", "Salvar histórico de voltas e stints (CSV)")):
             a = _act(label, win, checkable=True)
             a.setChecked(bool(self.settings.get(key, True)))
             a.toggled.connect(lambda on, k=key: self._set_flag(k, on))

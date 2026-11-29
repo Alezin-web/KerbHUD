@@ -1,4 +1,6 @@
-"""Módulo SPOTTER: aviso visual de carro ao lado (sem áudio). Duas barras altas, uma em cada borda da janela
+"""Módulo SPOTTER: aviso visual de carro ao lado (sem áudio). Estilo padrão: CÁPSULA vertical com contorno laranja e uma
+pílula dentro que sobe e desce conforme a posição do carro (topo = à frente, base = atrás; no iRacing a posição é estimada pela
+distância na pista do carro mais próximo); ao sair o carro, tudo some com fade. Estilo clássico (opção): duas barras altas, uma em cada borda da janela
 (estique a janela para ficarem nas laterais da tela, com a sua visão do carro no meio). Cada barra acende em laranja
 quando há carro ao lado, com animação: a barra entra deslizando da borda, a moldura pulsa e um brilho sobe pela barra
 como um carro passando; a linha fina marca onde ele está (mais alto = à frente, mais baixo = atrás; no iRacing a posição
@@ -11,7 +13,7 @@ import time
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
 
-from ..core.spotter import CAR_HALF_LEN_M, SpotterTracker
+from ..core.spotter import CAR_HALF_LEN_M, SpotterTracker, get_bar_w, get_gap, get_mode, get_style, pill_target
 from . import theme
 from .module_base import ModuleWindow, make_font
 
@@ -23,12 +25,23 @@ TOP, BOTTOM = "#ffb347", "#e8650a"
 
 class SpotterModule(ModuleWindow):
     PANEL_BG = False
+    PROPORTIONAL = True  # a moldura vermelha abraça as cápsulas e escala junto com elas
+    COMPANION = False  # True na janela de apoio (cápsula da direita no modo "separados")
+
+    @property
+    def sides(self) -> tuple[int, ...]:
+        """Lados desenhados nesta janela: 0 = esquerda, 1 = direita."""
+        if self.COMPANION:
+            return (1,)
+        return (0,) if get_mode(self.options) == "separate" else (0, 1)
 
     def __init__(self, spec, ctx=None):
         super().__init__(spec, ctx)
         self._tracker = SpotterTracker()
         self._sides = None
         self._alpha = [0.0, 0.0]
+        self._pill = [0.5, 0.5]  # posição animada da pílula em cada cápsula
+        self._dt = 0.0
         self._t = time.monotonic()
 
     def update_snapshot(self, snap) -> None:
@@ -47,6 +60,7 @@ class SpotterModule(ModuleWindow):
     def _step_fade(self) -> None:
         now = time.monotonic()
         dt = max(0.0, min(now - self._t, 0.25))
+        self._dt = dt
         self._t = now
         for i, t in enumerate(self._targets()):
             a = self._alpha[i]
@@ -60,10 +74,17 @@ class SpotterModule(ModuleWindow):
             p.setPen(QColor(theme.GRAY))
             p.setFont(make_font(13, True))
             p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, "spotter sem dados")
-        bw = min(BAR_W, w * 0.2)
+        draw_sides = self.sides
+        single = len(draw_sides) == 1
+        bw = min(float(get_bar_w(self.options)), w - 8.0)  # a janela já abraça as cápsulas (ver spotter_design_size)
         top, bh = 4.0, max(20.0, h - 8.0)
         offs = self._tracker.offsets
-        for i, x in enumerate((4.0, w - 4.0 - bw)):  # 0 = esquerda, 1 = direita
+        xs = (4.0, w - 4.0 - bw)
+        for i, x in ((0, xs[0]), (1, xs[1])):  # 0 = esquerda, 1 = direita
+            if i not in draw_sides:
+                continue
+            if single:
+                x = (w - bw) / 2  # janela só de um lado: a cápsula fica centralizada
             alpha = max(self._alpha[i], 0.28 if self._edit else 0.0)
             if alpha <= 0.01:
                 continue
@@ -72,8 +93,36 @@ class SpotterModule(ModuleWindow):
             slide = (1.0 - a) ** 2 * bw * 0.9  # entra deslizando da borda e sai de volta para ela
             p.save()
             p.setOpacity(p.opacity() * alpha)
-            self._bar(p, x + (-slide if i == 0 else slide), top, bw, bh, n, offs[i], time.monotonic())
+            if get_style(self.options) == "capsule":
+                goal = pill_target(offs[i], n)
+                if n:  # só persegue a posição enquanto há carro; ao sair, a pílula fica onde estava e some com o fade
+                    self._pill[i] += (goal - self._pill[i]) * (1.0 - math.exp(-self._dt * 14.0))
+                self._capsule(p, x + (-slide if i == 0 else slide), top, bw, bh, n, self._pill[i], time.monotonic())
+            else:
+                self._bar(p, x + (-slide if i == 0 else slide), top, bw, bh, n, offs[i], time.monotonic())
             p.restore()
+
+    @staticmethod
+    def _capsule(p: QPainter, x: float, y0: float, bw: float, bh: float, n: int, frac: float, now: float) -> None:
+        """Cápsula vertical com contorno laranja; a pílula de dentro sobe e desce conforme a posição do carro."""
+        pulse = 0.5 + 0.5 * math.sin(now * 2 * math.pi * 1.8) if n else 0.0
+        edge = QColor(TOP)
+        edge.setAlphaF(0.75 + 0.25 * pulse if n else 0.35)
+        p.setPen(QPen(edge, 2.5))
+        p.setBrush(QColor(8, 8, 12, 150))
+        p.drawRoundedRect(QRectF(x, y0, bw, bh), bw / 2, bw / 2)
+        pad = 6.0
+        ix, iy, iw, ih = x + pad, y0 + pad, bw - 2 * pad, bh - 2 * pad
+        two = n >= 2
+        ph = ih * (0.30 if two else 0.38)
+        spots = [0.0, 1.0] if two else [max(0.0, min(1.0, frac))]
+        grad = QLinearGradient(QPointF(ix, iy), QPointF(ix, iy + ih))
+        grad.setColorAt(0.0, QColor(TOP))
+        grad.setColorAt(1.0, QColor(BOTTOM))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(grad))
+        for f in spots:
+            p.drawRoundedRect(QRectF(ix, iy + f * (ih - ph), iw, ph), iw / 2, iw / 2)
 
     @staticmethod
     def _bar(p: QPainter, x: float, y0: float, bw: float, bh: float, n: int, off, now: float) -> None:
@@ -117,3 +166,9 @@ class SpotterModule(ModuleWindow):
         y = iy + 4 + frac * (ih - 8)
         p.setPen(QPen(QColor(255, 255, 255, 215), 1.5))
         p.drawLine(QPointF(ix + 2, y), QPointF(ix + iw - 2, y))
+
+
+class SpotterRightModule(SpotterModule):
+    """Janela de apoio do SPOTTER no modo "separados": só a cápsula da DIREITA (a principal fica com a esquerda).
+    Usa as mesmas opções do SPOTTER."""
+    COMPANION = True

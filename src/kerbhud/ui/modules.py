@@ -20,10 +20,16 @@ from .module_base import ModuleWindow, fit_font, make_font
 from .relative_module import RelativeModule
 from .standings_module import StandingsModule
 from .damage_module import DamageModule
+from .delta_module import DeltaModule
+from .gforce_module import GForceModule
+from .pace_module import PaceModule
+from .pit_module import PitModule
+from .rivals_module import RivalsModule
+from .saver_module import SaverModule
 from .digflag_module import DigFlagModule
 from .fuel_module import FuelModule
 from .radar_module import RadarModule
-from .spotter_module import SpotterModule
+from .spotter_module import SpotterModule, SpotterRightModule
 from .tires_module import TiresModule
 from .telemetry_module import TelemetryModule
 from .trackmap_module import TrackMapModule
@@ -113,5 +119,7 @@ def create_module(module_id: str, ctx: ModuleContext | None = None) -> ModuleWin
     cls = {"status": StatusModule, "inputs": InputsModule, "telemetry": TelemetryModule,
            "standings": StandingsModule, "relative": RelativeModule, "trackmap": TrackMapModule,
            "fuel": FuelModule, "damage": DamageModule, "tires": TiresModule,
-           "spotter": SpotterModule, "radar": RadarModule, "digflag": DigFlagModule}.get(module_id, PlaceholderModule)
+           "spotter": SpotterModule, "spotter_right": SpotterRightModule, "radar": RadarModule, "digflag": DigFlagModule,
+           "delta": DeltaModule, "gforce": GForceModule, "pace": PaceModule,
+           "pit": PitModule, "saver": SaverModule, "rivals": RivalsModule}.get(module_id, PlaceholderModule)
     return cls(spec, ctx)

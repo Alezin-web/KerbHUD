@@ -52,12 +52,29 @@ CHECKS = {
     "sugestao_de_melhoria_e_aviso_de_atualizacao": lambda: _suggestion_and_update_notice(),
     "digflag_uma_bandeira_por_vez": lambda: "others" not in _read_src("ui/digflag_module.py").split("def paint_content")[1],
     "abs_tc_dourado_e_travamento_no_inputs": lambda: _assists_in_demo(),
+    "delta_de_volta_e_setores": lambda: _timing_in_demo("delta_s"),
+    "historico_de_voltas_e_stints_em_csv": lambda: _session_log_in_demo()[0],
+    "media_das_ultimas_5_voltas": lambda: _session_log_in_demo()[1],
+    "melhor_volta_teorica": lambda: _timing_in_demo("theoretical_s"),
+    "circulo_de_atrito": lambda: _gforce_in_demo(),
+    "ritmo_de_quem_esta_na_frente_e_atras": lambda: _pace_in_demo(),
+    "spotter_janelas_separadas_distancia_e_largura": lambda: "spotter_right" in __import__("kerbhud.core.layout", fromlist=["MODULES"]).MODULES and _spotter_pill_moves_in_demo(),
+    "spotter_capsula_com_pilula": lambda: _spotter_pill_moves_in_demo(),
+    "pneus_em_anel_no_standings": lambda: len({c.tire for c in at("corrida", 20).cars if c.tire}) >= 4
+    and "tire_ring" in _read_src("ui/standings_module.py"),
+    "rivais_a_frente_e_atras": lambda: _rivals_in_demo(),
+    "estimativa_de_pit": lambda: _pit_in_demo(),
+    "combustivel_economizando": lambda: _saver_in_demo(),
     "picos_do_acelerador_ao_reduzir_a_marcha": lambda: _downshift_blips_in_demo(),
     "led_de_rpm_igual_ao_do_jogo_iracing": lambda: "DriverCarSLLastRPM" in _read_src("providers/iracing.py") and "shift_blink" in _read_src("core/model.py"),
     "led_de_rpm_aprende_a_troca_no_lmu": lambda: "ShiftLearner" in _read_src("providers/lmu.py"),
     "digflag_lmu_amarela_nao_fica_presa": lambda: "WINDOW_S" in _read_src("core/sectorflags.py"),
     "digflag_lmu_bandeira_de_chegada": lambda: "FinishWatch" in _read_src("providers/lmu.py"),
     "overlays_mais_fluidas": lambda: "REPAINT_HZ" in _read_src("ui/module_base.py") and "PreciseTimer" in _read_src("ui/overlay_manager.py"),
+    "radar_cor_pela_situacao_do_carro": lambda: _radar_lap_kinds_in_demo() >= 1,
+    "radar_aneis_de_distancia_e_marcas": lambda: all(k in OPTION_KEYS_RADAR for k in ("rings", "ring_labels", "angle_marks", "cross", "show_background")),
+    "radar_carros_somem_na_borda": lambda: "edge_fade" in OPTION_KEYS_RADAR,
+    "radar_carros_girados_como_na_pista": lambda: _radar_angles_in_demo(),
     "int_e_gap_ao_vivo_no_iracing": lambda: "live_gaps" in _read_src("providers/iracing.py") and "CarIdxEstTime" in _read_src("core/livegap.py") + _read_src("providers/iracing.py"),
     "volante_do_inputs_escolhivel": lambda: "formula" in _read_src("core/wheels.py") and "wheel_style" in _read_src("core/module_options.py"),
     "fade_ao_aparecer_e_sumir": lambda: "fade_hide" in _read_src("ui/overlay_manager.py") and "begin_fade_in" in _read_src("ui/overlay_manager.py"),
@@ -150,15 +167,183 @@ def _read_src(rel):
     return (Path(kerbhud.__file__).parent / rel).read_text(encoding="utf-8")
 
 
+OPTION_KEYS_RADAR = {o.key for o in specs_for("radar")}
+
+
+def _radar_snaps():
+    for k in range(0, 400):
+        yield at("lmu", k * 0.5)
+
+
+def _radar_lap_kinds_in_demo():
+    from kerbhud.core.radar import lap_kind, radar_view
+    kinds = set()
+    for s in _radar_snaps():
+        for rc in radar_view(s, 60.0).cars:
+            kinds.add(lap_kind(rc, s))
+    return len(kinds)
+
+
+def _radar_angles_in_demo():
+    from kerbhud.core.radar import car_angle_deg
+    s = next(_radar_snaps())
+    return any(car_angle_deg(s, c) is not None for c in s.cars if not c.is_player)
+
+
+def _timing_in_demo(field):
+    """Um provedor contínuo (a referência de volta precisa de histórico)."""
+    d = DemoProvider("corrida")
+    base = time.monotonic()
+    for k in range(0, 1400):
+        d._t0 = base - k * 0.1
+        snap = d.poll()
+        t = snap.timing if snap is not None else None
+        if t is not None and getattr(t, field) is not None:
+            return True
+    return False
+
+
+def _session_log_in_demo():
+    """O DEMO alimenta o gravador de CSV (pasta temporária): sai voltas.csv/stints.csv e a média das últimas voltas aparece."""
+    import tempfile
+    from pathlib import Path
+    from kerbhud.core.sessionlog import SessionLogger
+    d = DemoProvider("corrida")
+    base = time.monotonic()
+    clock = [0.0]
+    avg = False
+    with tempfile.TemporaryDirectory() as tmp:
+        log = SessionLogger(Path(tmp), mono=lambda: clock[0])
+        for k in range(0, 3000):
+            d._t0 = base - k * 0.1
+            clock[0] = k * 0.1
+            snap = d.poll()
+            if snap is None:
+                continue
+            log.on_snapshot(snap)
+            if snap.timing is not None and getattr(snap.timing, "avg_s", None):
+                avg = True
+        # o DEMO reinicia a corrida em ciclo: cada reinício é uma sessão nova (pasta nova)
+        ok = any((f / "voltas.csv").exists() and (f / "stints.csv").exists()
+                 and (f / "voltas.csv").read_text(encoding="utf-8-sig").count("\n") >= 2
+                 for f in Path(tmp).iterdir()) and "DEMO" in log.folder.name
+    return ok, avg
+
+
+def _gforce_in_demo():
+    gs = [at("corrida", k * 0.5).inputs for k in range(0, 120)]
+    gs = [i for i in gs if i is not None]
+    return any(i.lat_g and abs(i.lat_g) > 0.5 for i in gs) and any(i.long_g and i.long_g < -0.5 for i in gs) \
+        and any(i.long_g and i.long_g > 0.3 for i in gs)
+
+
+def _pace_in_demo():
+    from kerbhud.core.pace import PaceTracker
+    d = DemoProvider("corrida")
+    base = time.monotonic()
+    tr = PaceTracker()
+    v = None
+    for k in range(0, 1400):
+        d._t0 = base - k * 0.1
+        snap = d.poll()
+        if snap is not None and snap.player() is not None:
+            v = tr.update(snap)
+    return v is not None and v.ahead is not None and v.ahead.diff_avg is not None and v.behind is not None \
+        and v.behind.closing is not None
+
+
+def _spotter_pill_moves_in_demo():
+    from kerbhud.core.spotter import SpotterTracker, pill_target
+    spots = set()
+    for stage in ("lmu", "corrida"):  # LMU (geometria) e iRacing (estimado pela distância na pista)
+        spots_stage = _pill_spots(stage, SpotterTracker, pill_target)
+        if len(spots_stage) < 3:
+            return False
+        spots |= spots_stage
+    return True
+
+
+def _pill_spots(stage, SpotterTracker, pill_target):
+    d = DemoProvider(stage)
+    base = time.monotonic()
+    tr = SpotterTracker()
+    spots = set()
+    for k in range(0, 400):
+        d._t0 = base - k * 0.1
+        snap = d.poll()
+        if snap is None:
+            continue
+        sides = tr.update(snap)
+        if sides and any(sides):
+            for i in (0, 1):
+                if sides[i]:
+                    spots.add(round(pill_target(tr.offsets[i], sides[i]), 1))
+    return spots
+
+
+def _rivals_in_demo():
+    from kerbhud.core.rivals import RivalTracker
+    d = DemoProvider("corrida")
+    base = time.monotonic()
+    tr = RivalTracker()
+    max_pits, roles = 0, set()
+    for k in range(0, 700):
+        d._t0 = base - k * 0.1
+        snap = d.poll()
+        if snap is None or snap.player() is None:
+            continue
+        v = tr.update(snap, 3, 3, "all")
+        for r in v.rows:
+            roles.add(r.role)
+            max_pits = max(max_pits, r.pits)
+    return roles == {"ahead", "me", "behind"} and max_pits >= 1
+
+
+def _box_snaps():
+    d = DemoProvider("box")
+    base = time.monotonic()
+    for k in range(0, 700):
+        d._t0 = base - k * 0.1
+        snap = d.poll()
+        if snap is not None and snap.player() is not None:
+            yield k * 0.1, snap
+
+
+def _pit_in_demo():
+    from kerbhud.core.pitstop import PitTracker
+    tr = PitTracker()
+    v = None
+    for now, snap in _box_snaps():
+        v = tr.update(snap, now, manual_loss=20)
+    return v is not None and v.in_box_s is not None and v.exit is not None and v.loss_s == 20.0
+
+
+def _saver_in_demo():
+    from kerbhud.core.fuel import FuelTracker
+    from kerbhud.core.fuelsaver import build_saver
+    ft = FuelTracker()
+    states = set()
+    for _now, snap in _box_snaps():
+        fv = ft.update(snap)
+        sv = build_saver(fv.fuel, snap.player().lap_dist_pct)
+        if sv.target is not None and sv.avg is not None:
+            states.add(sv.state)
+    return len(states) >= 2
+
+
 def _downshift_blips_in_demo():
-    """O DEMO reduz marchas com acelerada e o histórico marca o pico."""
-    from kerbhud.core.history import TelemetryHistory
-    h = TelemetryHistory()
+    """O DEMO reduz marchas com acelerada: a linha do acelerador tem um pico na hora da redução."""
+    last, blips = 0, 0
     for k in range(0, 600):
-        snap = at("corrida", k * 0.2)
-        h.on_snapshot(snap, now=k * 0.2)
-    from kerbhud.core.history import downshift_blips
-    return bool(downshift_blips(h.window(200.0)))
+        i = at("corrida", k * 0.2).inputs
+        if i is None or i.gear < 1:
+            continue
+        if last >= 2 and i.gear < last:
+            around = [at("corrida", (k + d) * 0.2).inputs for d in range(-2, 5)]
+            if any(x is not None and x.throttle > 0.05 for x in around):
+                blips += 1
+        last = i.gear
+    return blips >= 2
 
 
 def _assists_in_demo():

@@ -27,6 +27,11 @@ class ModuleSpec:
     min_h: int = 40
 
 
+# Janelas de apoio: não aparecem nas listas (o piloto só vê o módulo principal); ligam/desligam junto com ele.
+# "spotter_right" é a cápsula da direita quando o SPOTTER está no modo "separados".
+COMPANIONS: dict[str, str] = {"spotter_right": "spotter"}
+HIDDEN_MODULES = frozenset(COMPANIONS)
+
 MODULES: dict[str, ModuleSpec] = {m.id: m for m in (
     ModuleSpec("standings", "STANDINGS", 1122, 624, 540, 260),
     ModuleSpec("relative", "RELATIVE", 650, 280, 360, 150),
@@ -36,8 +41,15 @@ MODULES: dict[str, ModuleSpec] = {m.id: m for m in (
     ModuleSpec("fuel", "COMBUSTÍVEL", 580, 330, 300, 190),
     ModuleSpec("damage", "CAR DAMAGE", 220, 290, 130, 160),
     ModuleSpec("tires", "PNEUS", 330, 240, 260, 190),
-    ModuleSpec("spotter", "SPOTTER", 520, 190, 200, 90),
+    ModuleSpec("spotter", "SPOTTER", 300, 190, 50, 60),
+    ModuleSpec("spotter_right", "SPOTTER DIREITO", 54, 190, 50, 60),  # janela de apoio do SPOTTER no modo "separados"
     ModuleSpec("radar", "RADAR", 240, 240, 140, 140),
+    ModuleSpec("delta", "DELTA", 360, 190, 220, 120),
+    ModuleSpec("gforce", "CÍRCULO DE ATRITO", 240, 240, 140, 140),
+    ModuleSpec("pace", "RITMO", 360, 150, 240, 100),
+    ModuleSpec("pit", "ESTIMATIVA DE PIT", 360, 200, 240, 140),
+    ModuleSpec("rivals", "RIVAIS", 520, 230, 340, 120),
+    ModuleSpec("saver", "ECONOMIA DE COMBUSTÍVEL", 340, 200, 230, 140),
     ModuleSpec("digflag", "DIGFLAG", 240, 240, 110, 110),
     ModuleSpec("status", "STATUS", 300, 36, 150, 24),
 )}
@@ -51,6 +63,9 @@ def design_size(module_id: str, options: dict) -> tuple[float, float]:
     if module_id == "relative":
         from .relative import relative_design_size
         return relative_design_size(options)
+    if module_id in ("spotter", "spotter_right"):
+        from .spotter import spotter_design_size
+        return spotter_design_size(options, companion=module_id == "spotter_right")
     spec = MODULES[module_id]
     return float(spec.design_w), float(spec.design_h)
 
@@ -322,41 +337,70 @@ def _layout(name: str, vis: dict[str, bool], rects: dict[str, tuple],
     return layout
 
 
+# Corrida (1º uso): tudo agrupado num canto da tela (esquerda, ~43% da largura), cada módulo no seu tamanho MÍNIMO
+# (o menor que ele pode ter; tests/test_layout_presets confere), sem sobreposição.
 _R_CORRIDA = {
+    "status": (0.0042, 0.0039, 0.1042, 0.0222),
+    "standings": (0.0042, 0.0279, 0.3125, 0.3093),
+    "fuel": (0.0042, 0.3409, 0.1740, 0.1759),
+    "tires": (0.1802, 0.3409, 0.1359, 0.1759),
+    "damage": (0.3182, 0.3409, 0.0677, 0.1583),
+    "relative": (0.0042, 0.5205, 0.1875, 0.1435),
+    "rivals": (0.1938, 0.5205, 0.1771, 0.1389),
+    "pit": (0.0042, 0.6677, 0.1313, 0.1296),
+    "saver": (0.1375, 0.6677, 0.1240, 0.1296),
+    "trackmap": (0.2635, 0.6677, 0.0875, 0.1296),
+    "radar": (0.3531, 0.6677, 0.0729, 0.1296),
+    "gforce": (0.0042, 0.8011, 0.0729, 0.1296),
+    "delta": (0.0792, 0.8011, 0.1182, 0.1111),
+    "digflag": (0.1995, 0.8011, 0.0573, 0.1019),
+    "pace": (0.2589, 0.8011, 0.1250, 0.0926),
+    "spotter": (0.3859, 0.8011, 0.0495, 0.0556),
+    "inputs": (0.0042, 0.9344, 0.1615, 0.0519),
+    "spotter_right": (0.4354, 0.8011, 0.0281, 0.0556),
+    "telemetry": (0.4042, 0.6220, 0.4000, 0.2000),
+}
+
+# Treino e Telemetria: espalhados pela tela, sem sobreposição.
+_R_AMPLO = {
     "standings": (0.010, 0.07, 0.530, 0.5240), "relative": (0.010, 0.615, 0.320, 0.2451),
     "inputs": (0.360, 0.880, 0.280, 0.090), "telemetry": (0.300, 0.62, 0.40, 0.20),
     "trackmap": (0.800, 0.10, 0.19, 0.30), "status": (0.425, 0.005, 0.150, 0.032),
     "fuel": (0.715, 0.42, 0.275, 0.278), "damage": (0.715, 0.70, 0.12, 0.28),
-    "tires": (0.835, 0.70, 0.155, 0.27), "spotter": (0.36, 0.41, 0.28, 0.17),
-    "radar": (0.57, 0.20, 0.12, 0.213), "digflag": (0.575, 0.03, 0.09, 0.16),
+    "tires": (0.835, 0.70, 0.155, 0.27), "spotter": (0.545, 0.43, 0.152, 0.17),
+    "spotter_right": (0.670, 0.43, 0.027, 0.17),
+    "radar": (0.67, 0.02, 0.12, 0.213), "digflag": (0.575, 0.03, 0.09, 0.16),
+    "delta": (0.34, 0.62, 0.20, 0.18), "gforce": (0.55, 0.62, 0.10, 0.18), "pace": (0.34, 0.83, 0.18, 0.12),
+    "rivals": (0.52, 0.80, 0.195, 0.165), "pit": (0.545, 0.24, 0.12, 0.18), "saver": (0.67, 0.24, 0.11, 0.18),
 }
 
 
 def preset_corrida() -> Layout:
     return _layout("Corrida", {"standings": True, "relative": True, "inputs": True,
                                "trackmap": True, "fuel": True, "damage": True, "tires": True, "spotter": True,
-                               "radar": True, "digflag": True, "status": True}, _R_CORRIDA)
+                               "radar": True, "digflag": True, "status": True, "delta": True, "gforce": True, "pace": True, "pit": True, "saver": True, "rivals": True}, _R_CORRIDA)
 
 
 def preset_treino() -> Layout:
-    r = dict(_R_CORRIDA)
+    r = dict(_R_AMPLO)
     r.update({"relative": (0.010, 0.10, 0.320, 0.2451), "telemetry": (0.300, 0.66, 0.40, 0.18),
-              "inputs": (0.010, 0.60, 0.280, 0.090)})
+              "inputs": (0.010, 0.60, 0.280, 0.090),
+              "delta": (0.36, 0.10, 0.20, 0.18), "gforce": (0.72, 0.45, 0.10, 0.18)})
     return _layout("Treino", {"relative": True, "inputs": True, "telemetry": True,
-                              "trackmap": True, "tires": True, "digflag": True, "status": True}, r)
+                              "trackmap": True, "tires": True, "digflag": True, "status": True, "delta": True, "gforce": True}, r)
 
 
 def preset_telemetria() -> Layout:
-    r = dict(_R_CORRIDA)
+    r = dict(_R_AMPLO)
     r.update({"telemetry": (0.250, 0.72, 0.50, 0.26), "inputs": (0.300, 0.56, 0.400, 0.128),
-              "trackmap": (0.800, 0.05, 0.19, 0.30), "damage": (0.76, 0.40, 0.12, 0.28),
-              "tires": (0.88, 0.42, 0.11, 0.18)})
+              "trackmap": (0.800, 0.05, 0.19, 0.30), "damage": (0.72, 0.40, 0.12, 0.28),
+              "tires": (0.86, 0.42, 0.136, 0.18)})
     return _layout("Telemetria", {"telemetry": True, "inputs": True, "trackmap": True, "damage": True,
                                   "tires": True, "status": True}, r)
 
 
 def preset_broadcast() -> Layout:
-    r = dict(_R_CORRIDA)
+    r = dict(_R_AMPLO)
     r.update({"standings": (0.010, 0.06, 0.530, 0.7256), "trackmap": (0.780, 0.06, 0.21, 0.34)})
     return _layout("Broadcast", {"standings": True, "trackmap": True, "digflag": True, "status": True}, r,
                    options={"standings": {"top_rows": 5, "around_rows": 9, "other_top": 2, "other_around": 2}})

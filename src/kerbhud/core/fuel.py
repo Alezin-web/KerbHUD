@@ -46,6 +46,7 @@ class Meter:
     history: list = field(default_factory=list)  # (volta, usado, diferença p/ a média), da mais recente p/ a mais antiga
     laps_to_go: Optional[float] = None
     reserve: float = 0.0
+    lap_used: Optional[float] = None  # gasto desde o início da volta atual (None = volta com reabastecimento/box ou sem início medido)
 
     def scenario(self, usage: Optional[float]) -> tuple[Optional[float], Optional[float], Optional[float]]:
         """(voltas que rende, a abastecer, quanto sobra na bandeirada SEM parar) se o consumo por volta for `usage`.
@@ -168,7 +169,8 @@ class FuelTracker:
     def _meter(lm: _LapMeter, level: float, capacity: Optional[float], laps_to_go: Optional[float],
                reserve: float) -> Meter:
         m = Meter(unit=lm.unit, level=level, capacity=capacity, per_lap=lm.per_lap, last_lap=lm.last,
-                  samples=len(lm.hist), laps_to_go=laps_to_go, reserve=reserve)
+                  samples=len(lm.hist), laps_to_go=laps_to_go, reserve=reserve,
+                  lap_used=(lm.start - level) if lm.start is not None and not lm.dirty and lm.start >= level else None)
         if m.per_lap is None or m.per_lap <= 0:
             return m
         m.max_per_lap, m.min_per_lap = max(lm.hist), min(lm.hist)

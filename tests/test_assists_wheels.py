@@ -64,14 +64,16 @@ class LmuInputsTest(unittest.TestCase):
         from kerbhud.providers.lmu import LmuProvider
 
         def tele(abs_on, tc_on, patch, brake=0.9):
-            return NS(mLocalVel=NS(x=0.0, y=0.0, z=-50.0), mEngineMaxRPM=8000.0, mEngineRPM=6000.0,
-                      mPhysicalSteeringWheelRange=540.0, mUnfilteredSteering=0.1, mUnfilteredThrottle=0.0,
+            return NS(mLocalVel=NS(x=0.0, y=0.0, z=-50.0), mLocalAccel=NS(x=-9.80665, y=0.0, z=-19.6133), mEngineMaxRPM=8000.0, mEngineRPM=6000.0,
+                      mPhysicalSteeringWheelRange=540.0, mUnfilteredSteering=0.1, mUnfilteredThrottle=0.0, mFilteredThrottle=0.4,
                       mUnfilteredBrake=brake, mUnfilteredClutch=0.0, mGear=3, mABSActive=abs_on, mTCActive=tc_on,
                       mWheels=[NS(mLongitudinalPatchVel=v) for v in patch])
         i = LmuProvider._inputs(tele(True, False, [1, 1, 1, 1]))
         self.assertEqual((i.abs_active, i.tc_active, i.lockup), (True, False, False))
         i = LmuProvider._inputs(tele(False, True, [0, 0, 30, 0]))
         self.assertEqual((i.abs_active, i.tc_active, i.lockup), (False, True, True))
+        self.assertAlmostEqual(i.lat_g, 1.0, places=3)  # rF2: x negativo = aceleração para a direita -> lat_g positivo
+        self.assertAlmostEqual(i.long_g, 2.0, places=3)  # z negativo = para a frente
 
 
 if __name__ == "__main__":
