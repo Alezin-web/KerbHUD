@@ -113,7 +113,7 @@ def _install_stub():
     def _mw(self): return MagicMock()
     wid.QMainWindow = type('QMainWindow', (QWidget,), {'menuBar': _mw, 'statusBar': _mw, 'setCentralWidget': lambda self, w: None,
                                                        'setWindowTitle': lambda self, t: None, 'hide': lambda self: setattr(self, '_vis', False)})
-    for n in ("QApplication", "QInputDialog", "QMenu", "QMessageBox", "QSystemTrayIcon", "QFileDialog", "QCheckBox", "QComboBox", "QDialogButtonBox", "QFormLayout", "QHBoxLayout", "QKeySequenceEdit", "QLabel", "QLineEdit", "QListWidget", "QPushButton", "QPlainTextEdit", "QSpinBox", "QTabWidget", "QToolButton", "QVBoxLayout", "QScrollArea", "QSystemTrayIcon", "QTextBrowser"):
+    for n in ("QApplication", "QInputDialog", "QMenu", "QMessageBox", "QSystemTrayIcon", "QFileDialog", "QCheckBox", "QComboBox", "QDialogButtonBox", "QFormLayout", "QHBoxLayout", "QKeySequenceEdit", "QLabel", "QLineEdit", "QListWidget", "QListWidgetItem", "QPushButton", "QPlainTextEdit", "QSpinBox", "QTabWidget", "QToolButton", "QVBoxLayout", "QScrollArea", "QSystemTrayIcon", "QTextBrowser"):
         setattr(wid, n, MagicMock())
     wid.QComboBox = lambda *a, **k: MagicMock(findData=MagicMock(return_value=0))  # findData precisa devolver int
     pkg = types.ModuleType("PySide6")
@@ -236,6 +236,77 @@ class TestUiWithStub(unittest.TestCase):
         self.assertGreaterEqual(p.drawRoundedRect.call_count, 2)
         p = MagicMock(); spotter.paint_content(p, 420, 110)
         self.assertGreaterEqual(p.drawRoundedRect.call_count, 3)
+
+    def test_part3_tires_compact_and_damage_text(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        d = _DP("lmu")
+        d._t0 = time.monotonic() - 22.0
+        snap = d.poll()
+        tires = self.modules.create_module("tires")
+        tires.options = {"view": "compact"}
+        tires.update_snapshot(snap)
+        p = MagicMock(); tires.paint_content(p, 230, 150)
+        t = self._texts(p)
+        self.assertIn("CAMADA INTERNA", t)
+        self.assertNotIn("VOLTA", t)
+        dmg = self.modules.create_module("damage")
+        dmg.options = {"view": "text"}
+        dmg.update_snapshot(snap)
+        p = MagicMock(); dmg.paint_content(p, 250, 200)
+        t = self._texts(p)
+        for label in ("Aero", "Body", "Susp", "Tyre"):
+            self.assertIn(label, t)
+        dmg.options = {"view": "figure"}
+        p = MagicMock(); dmg.paint_content(p, 220, 290)
+        self.assertTrue(p.drawLine.called)  # símbolos de suspensão
+
+    def test_part4_slip_in_telemetry_and_inputs(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        from kerbhud.core.history import TelemetryHistory
+        from kerbhud.ui.context import ModuleContext
+        hist = TelemetryHistory()
+        tel = self.modules.create_module("telemetry", ModuleContext(history=hist))
+        inp = self.modules.create_module("inputs", ModuleContext(history=hist))
+        tel.options = {"channels": {"slip": True}}
+        inp.options = {"trace_slip": True, "show_slip": True}
+        d = _DP("corrida")
+        for k in range(60):
+            d._t0 = time.monotonic() - (5 + k * 0.1)
+            snap = d.poll()
+            hist.on_snapshot(snap, now=100.0 + k * 0.1)
+            for win in (tel, inp):
+                win.update_snapshot(snap)
+        p = MagicMock(); tel.paint_content(p, 640, 260)
+        self.assertIn("SLP", self._texts(p))
+        p = MagicMock(); inp.paint_content(p, 620, 112)
+        self.assertTrue(any(str(t).startswith("SLIP ") for t in self._texts(p)))
+
+    def test_part5_weather_and_forecast_modules(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("weather")
+        fc = self.modules.create_module("forecast")
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 12.0
+        snap = d.poll()
+        for m in (win, fc):
+            m.update_snapshot(snap)
+        p = MagicMock(); win.paint_content(p, 360, 92)
+        t = self._texts(p)
+        for label in ("AR", "PISTA", "CHUVA", "SECO"):
+            self.assertIn(label, t)
+        self.assertNotIn("AGORA", t)  # a previsão é outro módulo
+        p = MagicMock(); fc.paint_content(p, 360, 110)
+        t = self._texts(p)
+        self.assertIn("AGORA", t)
+        self.assertTrue(any("min" in str(x) for x in t))
+        snap.weather.forecast = None  # o simulador não publica previsão: nada inventado
+        fc.update_snapshot(snap)
+        p = MagicMock(); fc.paint_content(p, 360, 110)
+        self.assertIn("Sem previsão publicada pelo simulador", self._texts(p))
+        self.assertNotIn("AGORA", self._texts(p))
 
     def test_delta_module_paints_with_and_without_data(self):
         import time
@@ -619,7 +690,7 @@ class TestUiWithStub(unittest.TestCase):
             vis = {mid: w.isVisible() for mid, w in mgr.windows.items()}
             self.assertEqual(vis, {"standings": True, "relative": True, "inputs": True,
                                "telemetry": False, "trackmap": True, "fuel": True, "damage": True, "tires": True,
-                               "spotter": True, "spotter_right": False, "radar": True, "delta": True, "gforce": True, "pace": True, "pit": True, "saver": True, "rivals": True, "digflag": True, "status": True})
+                               "spotter": True, "spotter_right": False, "radar": True, "delta": True, "gforce": True, "pace": True, "pit": True, "saver": True, "rivals": True, "weather": True, "forecast": True, "digflag": True, "status": True, "stint": False, "slipwheels": False})
             self.assertEqual(store.get_active(), "Corrida")
             # dados chegam às janelas visíveis
             mgr._on_tick()
@@ -1018,6 +1089,28 @@ class TestUiWithStub(unittest.TestCase):
             if self.unrecognized is None:
                 self.unrecognized = []
             self.unrecognized.append((team, raw))
+
+    def test_standings_new_options_paint(self):
+        """Ordem das colunas, status da sessão com nome, coluna de ganho/perda e pneu da frente/trás."""
+        import dataclasses
+        from kerbhud.ui.context import ModuleContext
+        win = self.modules.create_module("standings", ModuleContext(logos=self.FakeLogos()))
+        cars = [dataclasses.replace(c, tire_rear=("H" if c.tire == "M" else None)) for c in self.snap.cars]
+        win.snapshot = dataclasses.replace(self.snap, cars=cars)
+        win.options = {"session_style": "both", "tire_style": "classic",
+                       "columns": {"lastdiff": True}, "column_order": ["name", "pos", "num", "last", "lastdiff"]}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        t = self._texts(p)
+        self.assertIn("RACE", t)  # o nome da sessão
+        self.assertIn("R", t)  # e o ícone
+        self.assertIn("Δ Last", t)  # título da coluna nova
+        win.options = {"session_style": "name"}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertNotIn("R", self._texts(p)[:3])  # sem o ícone
+        win.options = {"tire_style": "letters"}  # pneus em letras (MMMM) em vez de ícones
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        t = self._texts(p)
+        self.assertTrue(t.count("M") >= 4 and t.count("H") >= 2, t[:30])
 
     def test_standings_top_bar_groups_rows_and_footer(self):
         import re
@@ -2268,6 +2361,15 @@ class TestUiWithStub(unittest.TestCase):
         scale_many = self._paint_events(win, [(int(full_w), int(full_h))])[0][0]
         self.assertEqual(scale_few, scale_many)  # mais ou menos carros não mexe no tamanho do texto
 
+    def test_relative_options_hide_footer_parts_sr_and_dr(self):
+        from kerbhud.core.relative import get_relative_options, relative_design_size, FOOTER_H
+        full_w, full_h = relative_design_size({})
+        self.assertEqual(relative_design_size({"show_race_time": False}), (full_w, full_h))  # a volta ainda aparece
+        self.assertEqual(relative_design_size({"show_race_time": False, "show_lap": False})[1], full_h - FOOTER_H)
+        o = get_relative_options({"show_sr": False, "show_dr": False})
+        self.assertFalse(o.show_sr or o.show_dr)
+        self.assertTrue(get_relative_options({}).show_sr and get_relative_options({}).show_dr)
+
     def test_relative_draws_no_blank_rows_and_footer_follows_the_last_row(self):
         from kerbhud.core import relative as rc
         from kerbhud.ui import relative_module as rm
@@ -2276,7 +2378,7 @@ class TestUiWithStub(unittest.TestCase):
         win.snapshot = T4.rel_snap(others=[{"idx": 1, "pct": 0.52, "driver_name": "Ana Silva"}])
         seen = []
         from unittest import mock
-        with mock.patch.object(rm.RelativeModule, "_footer", staticmethod(lambda p, w, y, view: seen.append(y))):
+        with mock.patch.object(rm.RelativeModule, "_footer", staticmethod(lambda p, w, y, view, opts=None: seen.append(y))):
             p = MagicMock(); win.paint_content(p, *win.design_size())
         self.assertEqual(seen, [rc.HEADER_H + 2 * rc.ROW_H])  # 1 carro + eu, sem linhas vazias
         t = self._texts(p)
@@ -2651,23 +2753,112 @@ class TestUiWithStub(unittest.TestCase):
             self.assertFalse(lay.modules["standings"].options["show_profile"])
             self.assertEqual(lay.modules["relative"].options["ahead"], 2)
 
-    def test_status_module_shows_version_and_demo_badge(self):
-        from kerbhud import __version__
-        from kerbhud.core.model import Sim, Snapshot
+    def test_part8_slip_wheels_module_and_trackmap_yellow(self):
+        from kerbhud.providers.demo import DemoProvider as _DP
+        import time
+        win = self.modules.create_module("slipwheels")
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertIn("Só o Le Mans Ultimate informa o slip de cada roda", self._texts(p))
+        d = _DP("lmu")
+        for t in (6.0, 6.1, 6.2, 6.3):
+            d._t0 = time.monotonic() - t
+            win.update_snapshot(d.poll())
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertGreaterEqual(p.drawRect.call_count, 6)  # barras + marcas de pico
+        self.assertTrue(win.is_animating)
+        tm = self.modules.create_module("trackmap")
+        for t in (13.0, 14.0, 15.0):
+            d._t0 = time.monotonic() - t
+            tm.update_snapshot(d.poll())
+        self.assertTrue(tm._spans)  # setor 2 sob amarela no DEMO do LMU
+        tm.options = {"show_sector_yellow": False}
+        d._t0 = time.monotonic() - 15.0
+        tm.update_snapshot(d.poll())
+        self.assertEqual(tm._spans, [])
+
+    def test_part8_stint_module(self):
+        from kerbhud.providers.demo import DemoProvider as _DP
+        import time
+        win = self.modules.create_module("stint")
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertIn("SEM DADOS", self._texts(p))
+        d = _DP("corrida")
+        for t in range(0, 140, 1):
+            d._t0 = time.monotonic() - t
+            win.update_snapshot(d.poll())
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        t = self._texts(p)
+        self.assertTrue(any(x.startswith("STINT") for x in t))
+        for lab in ("VOLTAS", "TEMPO", "COMB.", "MELHOR", "PNEUS"):
+            self.assertIn(lab, t)
+        win.options = {"last_laps": 0}
+        w0, h0 = win.design_size()
+        win.options = {"last_laps": 8}
+        self.assertGreater(win.design_size()[1], h0)
+
+    def test_part7_inputs_saving_lights(self):
+        from kerbhud.core.liftpoints import LiftView
+        win = self.modules.create_module("inputs")
+        self.assertFalse(win.options.get("saving_lights"))
+        win._lift_view = LiftView("lift", 5, 40.0, 120.0, 2)
+        p = MagicMock(); win._lift_lights(p)
+        p.drawRoundedRect.assert_not_called()  # opção desligada: nada desenhado
+        self.assertEqual(win._lift_unit("kmh")[0], win._lift_unit("kmh")[0])
+        self.assertNotEqual(win._lift_unit("kmh")[0], "LIFT≈")
+        win.options = {"saving_lights": True}
+        p = MagicMock(); win._lift_lights(p)
+        self.assertEqual(p.drawRoundedRect.call_count, 5)  # 5 segmentos
+        self.assertEqual(win._lift_unit("kmh"), ("LIFT≈", win._lift_unit("kmh")[1]))
+        win._lift_view = LiftView("approach", 2, 80.0, 120.0, 2)
+        self.assertEqual(win._lift_unit("kmh")[0], "ECO≈ 80m")
+        win._lift_view = LiftView("far", 0, 300.0, 120.0, 2)
+        p = MagicMock(); win._lift_lights(p)
+        self.assertEqual(p.drawRoundedRect.call_count, 5)  # ligado: segmentos fracos sempre visíveis
+        self.assertNotIn("ECO", win._lift_unit("kmh")[0])
+
+    def test_part6_indicators_fade_and_no_background(self):
+        import time
+        from kerbhud.core.model import SessionState, Snapshot, CarState
         win = self.modules.create_module("status")
-        win.snapshot = None
+        self.assertFalse(win.PANEL_BG)
+        self.assertTrue(win.PROPORTIONAL)
+        mk = lambda fl: Snapshot(connected=True, cars=[CarState(idx=0, is_player=True, lap_dist_pct=0.5)], player_idx=0,
+                                 session=SessionState(track_length_m=5000.0, flags=fl))
+        win.update_snapshot(mk(["blue"]))
+        self.assertLess(win._alpha["blue"], 1.0)  # aparecendo
+        win._t_prev -= 1.0
+        win.update_snapshot(mk(["blue"]))
+        self.assertEqual(win._alpha["blue"], 1.0)
+        win._t_prev -= 0.1
+        win.update_snapshot(mk([]))  # bandeira saiu: some aos poucos
         p = MagicMock(); win.paint_content(p, *win.design_size())
-        t = self._texts(p)
-        self.assertIn(f"v{__version__}", t)  # a versão aparece no próprio overlay
-        self.assertIn("SEM SIMULADOR", t)
-        win.snapshot = self.snap  # DEMO
+        self.assertTrue(any(x.startswith("BLUE") for x in self._texts(p)))
+        win._t_prev -= 1.0
+        win.update_snapshot(mk([]))
         p = MagicMock(); win.paint_content(p, *win.design_size())
-        t = self._texts(p)
-        self.assertIn(f"v{__version__}", t)
-        self.assertIn("DEMO", t)
-        win.snapshot = Snapshot(sim=Sim.LMU, connected=True)
+        self.assertFalse(any(x.startswith("BLUE") for x in self._texts(p)))
+
+    def test_part6_indicators_module_lit_only_and_always(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("status")
+        d = _DP("lmu")
+        d._t0 = time.monotonic() - 2.0  # largada com as luzes
+        win.update_snapshot(d.poll())
         p = MagicMock(); win.paint_content(p, *win.design_size())
-        self.assertIn("LE MANS ULTIMATE", self._texts(p))  # nome longo continua inteiro
+        t = [x.split("  ")[0] for x in self._texts(p)]
+        self.assertIn("START", t)
+        self.assertNotIn("BLUE", t)  # modo padrão: só os acesos
+        win.options = {"mode": "all"}
+        win.update_snapshot(d.poll())
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        t = [x.split("  ")[0] for x in self._texts(p)]
+        for label in ("START", "YELLOW", "BLUE", "FINISH", "PIT REQ", "PIT STOP", "SPEEDING", "REPAIRS", "LOW FUEL", "TRAFFIC", "DISQUALIFIED", "LIMITER"):
+            self.assertIn(label, t)  # sempre visíveis
+        win.options = {"mode": "all", "ind_blue": False}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertNotIn("BLUE", [x.split("  ")[0] for x in self._texts(p)])
+        self.assertNotIn("SEM SIMULADOR", self._texts(p))  # versão e conexão agora ficam na janela principal
 
     def test_font_caches_reuse_objects_and_fit_results(self):
         from kerbhud.ui import module_base as mb

@@ -21,6 +21,25 @@ def at(stage, t):
 
 
 CHECKS = {
+    "standings_pneus_em_letras": lambda: _tire_letters_in_demo(),
+    "standings_variacao_de_irating": lambda: _ir_delta_in_demo(),
+    "slip_angle_na_telemetria_e_nos_inputs": lambda: _slip_in_demo(),
+    "slip_angle_por_roda_so_lmu": lambda: _slip_wheels_in_demo(),
+    "trackmap_amarela_por_setor_so_lmu": lambda: _sector_yellow_in_demo(),
+    "stint_voltas_tempo_combustivel_pneus_e_ultimas_voltas": lambda: _stint_in_demo(),
+    "luzes_de_economia_estimativa_de_onde_levantar": lambda: _lift_lights_in_demo(),
+    "indicadores_largada_amarela_distancia_box_reparo_combustivel_transito": lambda: _indicators_in_demo(),
+    "clima_e_previsao_em_modulos_separados": lambda: _weather_in_demo(),
+    "standings_sof_no_rodape": lambda: _sof_in_demo(),
+    "pneus_compactos_camada_interna": lambda: _compact_tires_in_demo(),
+    "car_damage_em_texto_e_figura_com_suspensao": lambda: _damage_views_in_demo(),
+    "delta_setores_quanto_ficou_atras_do_melhor": lambda: _sector_gaps_in_demo(),
+    "standings_ordem_das_colunas_a_escolha": lambda: _column_order_in_demo(),
+    "standings_status_da_sessao_icone_ou_nome": lambda: _session_style_in_demo(),
+    "standings_ganho_perda_da_ultima_volta": lambda: _last_gain_in_demo(),
+    "pneu_da_frente_e_de_tras_diferentes_lmu": lambda: _rear_tires_in_demo(),
+    "relative_sem_tempo_de_corrida_volta_sr_dr": lambda: _relative_options_in_demo(),
+    "combustivel_com_linhas_e_colunas_a_escolha": lambda: _fuel_rows_in_demo(),
     "standings_visivel_em_treino_se_a_opcao_for_desligada": lambda: not build_standings(
         at("treino", 5), get_standings_options({"hide_until_timed": False})).hidden
     and len(build_standings(at("treino", 5), get_standings_options({"hide_until_timed": False})).rows) > 1,
@@ -199,6 +218,20 @@ def _timing_in_demo(field):
         snap = d.poll()
         t = snap.timing if snap is not None else None
         if t is not None and getattr(t, field) is not None:
+            return True
+    return False
+
+
+def _sector_gaps_in_demo():
+    """Com a opção ligada, o Delta do DEMO mostra quanto cada setor da última volta ficou atrás do melhor."""
+    from kerbhud.core.laptiming import sector_gaps
+    d = DemoProvider("corrida")
+    base = time.monotonic()
+    for k in range(0, 1400):
+        d._t0 = base - k * 0.1
+        snap = d.poll()
+        t = snap.timing if snap is not None else None
+        if t is not None and t.last_sectors and t.best_sectors and any(g is not None for g in sector_gaps(t.last_sectors, t.best_sectors)):
             return True
     return False
 
@@ -502,6 +535,170 @@ def _map_with_pit_on_the_straight():
                      session=SessionState(active=True, track_name="Navarra", track_length_m=3900.0))
         shape = rec.update(s) or shape
     return shape is not None
+
+
+def _tire_letters_in_demo():
+    """O DEMO (estilo LMU) tem carros com o mesmo pneu nos quatro cantos (MMMM) e carros com frente e trás diferentes."""
+    view = build_standings(at("lmu", 12), get_standings_options({"tire_style": "letters"}))
+    letters = [r.tire_letters for r in view.rows if r.tire_letters]
+    return any(len(set(x)) == 1 for x in letters) and any(len(set(x)) == 2 for x in letters)
+
+
+def _ir_delta_in_demo():
+    """Na corrida do DEMO (iRacing) há variação projetada de iRating no Standings, e a coluna alarga quando a opção está ligada."""
+    from kerbhud.core.standings import column_layout
+    view = build_standings(at("corrida", 20), get_standings_options({}))
+    wid = lambda o: next(c.w for c in column_layout(get_standings_options(o)) if c.key == "license")  # noqa: E731
+    return any(r.ir_delta for r in view.rows) and wid({}) > wid({"show_ir_delta": False})
+
+
+def _slip_in_demo():
+    """O DEMO traz slip angle (positivo e negativo) e o canal novo da Telemetria existe, desligado por padrão."""
+    from kerbhud.core.viewmodel import CHANNELS, get_channels
+    vals = [s.inputs.slip_deg for s in _walk("corrida", 0, 60, 0.5) if s.inputs is not None and s.inputs.slip_deg is not None]
+    return ("slip" in CHANNELS and get_channels({})["slip"] is False and get_channels({"channels": {"slip": True}})["slip"]
+            and min(vals, default=0) < -2 and max(vals, default=0) > 2)
+
+
+def _slip_wheels_in_demo():
+    """No DEMO do LMU cada roda tem slip (a dianteira maior); no estilo iRacing não há slip por roda."""
+    from kerbhud.core.slipwheels import slip_wheels
+    lmu = [slip_wheels(s) for s in _walk("lmu", 5, 15, 1.0)]
+    return all(v and all(x is not None for x in v.values()) for v in lmu) and slip_wheels(at("corrida", 5)) is None
+
+
+def _sector_yellow_in_demo():
+    """No DEMO do LMU um setor fica sob amarela e vira trecho no mapa; fora da amarela não há trecho."""
+    from kerbhud.core.sectormap import yellow_spans
+    on = at("lmu", 14).session
+    off = at("lmu", 20).session
+    return bool(yellow_spans(on.sector_starts, on.sector_yellow)) and not yellow_spans(off.sector_starts, off.sector_yellow)
+
+
+def _stint_in_demo():
+    """No DEMO o stint conta voltas, combustível e pneus, e lista as últimas voltas com a diferença para a melhor."""
+    from kerbhud.core.stint import StintTracker
+    t, v = StintTracker(), None
+    for k, s in enumerate(_walk("corrida", 0, 60, 0.5)):
+        v = t.update(s, k * 0.5)
+    return bool(v and v.laps >= 2 and v.fuel_used_l and v.avg_s and v.best_s and len(v.rows) >= 2)
+
+
+def _lift_lights_in_demo():
+    """No DEMO o combustível não chega ao fim: depois de uma volta limpa, as luzes de economia se aproximam e acendem."""
+    from kerbhud.core.fuel import FuelTracker
+    from kerbhud.core.fuelsaver import build_saver
+    from kerbhud.core.liftpoints import LiftAdvisor
+    ft, adv, seen = FuelTracker(), LiftAdvisor(), set()
+    for k, s in enumerate(_walk("corrida", 0, 200, 0.05)):
+        fv = ft.update(s)
+        m = fv.fuel if fv.fuel is not None else fv.energy
+        me = s.player()
+        sv = build_saver(m, me.lap_dist_pct if me is not None else None)
+        seen.add(adv.update(s, k * 0.05, sv.save_pct).state)
+    return {"approach", "lift"} <= seen
+
+
+def _indicators_in_demo():
+    """Somando as etapas do DEMO, todas as faixas do painel acendem; o amarelo do LMU traz distância e lado."""
+    from kerbhud.core.indicators import KEYS, IndicatorTracker
+    seen, yellow = set(), set()
+    for stage, end in (("corrida", 60), ("lmu", 40), ("box", 60)):
+        t = IndicatorTracker()
+        for k, s in enumerate(_walk(stage, 0, end, 0.25)):
+            for i in t.update(s, k * 0.25):
+                if i.lit:
+                    seen.add(i.key)
+                    if i.key == "yellow" and i.detail:
+                        yellow.add(i.detail)
+    return seen >= set(KEYS) and any(d.endswith("m>") or d.startswith("<") for d in yellow)
+
+
+def _sof_in_demo():
+    """No DEMO (iRacing) o rodapé do Standings mostra o SOF; desligando a opção, ele some."""
+    on = build_standings(at("corrida", 20), get_standings_options({}))
+    off = build_standings(at("corrida", 20), get_standings_options({"show_sof": False}))
+    return any(c.label == "SOF" for c in on.chips) and not any(c.label == "SOF" for c in off.chips)
+
+
+def _weather_in_demo():
+    """O DEMO traz clima agora e previsão de 4 horários; a chuva varia (passa de seco a chuva)."""
+    from kerbhud.core.weather import weather_view
+    views = [weather_view(s) for s in _walk("corrida", 0, 60, 1.0)]
+    return (all(v.has_data and v.forecast and len(v.forecast) == 4 for v in views)
+            and min(v.rain_pct for v in views) < 5 and max(v.rain_pct for v in views) > 30)
+
+
+def _compact_tires_in_demo():
+    """No DEMO (LMU) a camada interna existe e difere da banda; o visual compacto tem tamanho próprio e menor."""
+    from kerbhud.core.tireview import tire_view, tires_design_size
+    v = tire_view(at("lmu", 10))
+    c = v.cells["fl"]
+    return (c.has_inner and c.inner_c is not None and c.inner != c.temps
+            and tires_design_size({"view": "compact"})[0] < tires_design_size({})[0])
+
+
+def _damage_views_in_demo():
+    """Texto: Body/Aero/Susp/Tyre com dados no DEMO (LMU); figura: roda solta e pneu furado aparecem por canto."""
+    from kerbhud.core.damage import damage_view, get_damage_view_mode
+    v = damage_view(at("lmu", 22))
+    w = damage_view(at("lmu", 26))
+    return (v.body is not None and v.aero is not None and v.susp == "danger" and v.susp_corners.get("fl") == "danger"
+            and w.tyre == "danger" and w.tyre_corners.get("rr") == "danger"
+            and get_damage_view_mode({"view": "text"}) == "text" and get_damage_view_mode({}) == "figure")
+
+
+def _column_order_in_demo():
+    """As colunas do Standings do DEMO podem ser reordenadas sem mudar a largura do módulo."""
+    from kerbhud.core.standings import column_layout, standings_design_size
+    order = ["name", "pos", "num", "last", "best"]
+    keys = [c.key for c in column_layout(get_standings_options({"column_order": order}))]
+    view = build_standings(at("corrida", 20), get_standings_options({"column_order": order}))
+    return keys[:3] == ["name", "pos", "num"] and standings_design_size({"column_order": order}) == standings_design_size({}) \
+        and len(view.rows) > 3
+
+
+def _session_style_in_demo():
+    """O status da sessão tem nome e ícone no DEMO; as três escolhas são válidas."""
+    view = build_standings(at("corrida", 20), StandingsOptions())
+    ok = {s: get_standings_options({"session_style": s}).session_style for s in ("icon", "name", "both")}
+    return bool(view.bar.name and view.bar.letter != "?" and ok == {"icon": "icon", "name": "name", "both": "both"})
+
+
+def _last_gain_in_demo():
+    """Depois de completar voltas, o DEMO mostra quem ganhou (negativo) e quem perdeu (positivo) na última volta."""
+    from kerbhud.core.standings import LapGainTracker
+    tr = LapGainTracker()
+    gains = {}
+    for snap in _walk("corrida", 0, 60, 0.5):
+        gains = tr.update(snap)
+    return bool(gains) and any(v > 0 for v in gains.values())
+
+
+def _rear_tires_in_demo():
+    """No estilo LMU alguns carros têm o pneu de trás diferente do da frente."""
+    view = build_standings(at("lmu", 12), StandingsOptions())
+    return any(r.tire_rear and r.tire_rear != r.tire for r in view.rows) and any(not r.tire_rear for r in view.rows)
+
+
+def _relative_options_in_demo():
+    """O Relative do DEMO tem rodapé (tempo de corrida e volta) e SR/DR para esconder pelas opções."""
+    from kerbhud.core.relative import FOOTER_H, get_relative_options, relative_design_size
+    snap = at("corrida", 20)
+    has_ranks = any(c.license_class or c.license_sr is not None for c in snap.cars) or snap.profile.driver_rank or snap.profile.safety_rank
+    smaller = relative_design_size({"show_race_time": False, "show_lap": False})[1] == relative_design_size({})[1] - FOOTER_H
+    return bool(has_ranks and smaller and not get_relative_options({"show_sr": False}).show_sr)
+
+
+def _fuel_rows_in_demo():
+    """No DEMO a última volta e o alvo por volta existem, então as linhas ÚLT e ALVO mostram número."""
+    from kerbhud.core.fuel import fuel_row_usage, get_fuel_layout
+    view = _fuel_view()
+    m = view.fuel
+    lay = get_fuel_layout({"row_avg": False, "row_max": False, "row_min": False, "row_last": True, "row_need": True,
+                           "col_add": False, "show_history": False})
+    return (lay.rows == ("last", "need") and "add" not in lay.cols and not lay.history
+            and fuel_row_usage(m, "last") is not None and fuel_row_usage(m, "need") is not None)
 
 
 def _fuel_view():

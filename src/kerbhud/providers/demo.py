@@ -39,7 +39,7 @@ from ..core.model import (
     CAP_CONTACT, CAP_DAMAGE, CAP_FLAGS, CAP_FUEL, CAP_POSE, CAP_SIDE_TRAFFIC, CAP_TIRE_DETAIL, CAP_INPUTS,
     CAP_PROFILE_IRATING, CAP_PROFILE_LICENSE, CAP_SHIFT_LIGHTS_DERIVED, CAP_STANDINGS,
     CAP_PLAYER_XY_ESTIMATED, CAP_STEERING_ANGLE, CAP_TIRE, CAP_TRACKMAP_PCT, CAP_TRACKMAP_XY, CarState, CarStatus,
-    CarDamage, ContactState, PlayerPose, TIRE_CORNERS, TireSet, TireWheel, DriverProfile, FuelState, Inputs, ProfileSource, SessionState, Sim, Snapshot,
+    CarDamage, ContactState, WeatherSlot, WeatherState, PlayerPose, TIRE_CORNERS, TireSet, TireWheel, DriverProfile, FuelState, Inputs, ProfileSource, SessionState, Sim, Snapshot,
 )
 from .base import Provider
 
@@ -197,7 +197,7 @@ STAGES: dict[str, Stage] = {s.key: s for s in [
     Stage("box", "Combustível e avarias: consumo medido, quanto abastecer, parada com reparo e traçado do circuito",
           "Race", "DEMO Circuit - Box", 60.0,
           ["h1", "h2", "h3", "p1", "p2", "me", "g1", "g2", "g3"], "me", gap_s=2.4,
-          pits={"me": (30.0, 38.0)}, total_s=1800.0, incidents=2, fuel_start=34.0, damage="repair",
+          pits={"me": (30.0, 38.0)}, total_s=1800.0, incidents=2, fuel_start=17.0, damage="repair",
           side_events=(("g3", 14.0, 20.0, "left"),), approach_events=(("g3", 24.0, 30.0),),
           time_scale=12.0),
     Stage("lmu", "Estilo Le Mans Ultimate: sem iRating, licença, incidentes nem bandeiras", "Race",
@@ -210,6 +210,25 @@ STAGES: dict[str, Stage] = {s.key: s for s in [
 
 #: Novidades que o DEMO precisa exibir: recurso -> etapa onde aparece. Ao criar um recurso novo, acrescente aqui.
 DEMO_FEATURES: dict[str, str] = {
+    "relative_sem_tempo_de_corrida_volta_sr_dr": "corrida",
+    "combustivel_com_linhas_e_colunas_a_escolha": "box",
+    "delta_setores_quanto_ficou_atras_do_melhor": "corrida",
+    "standings_pneus_em_letras": "lmu",
+    "standings_variacao_de_irating": "corrida",
+    "slip_angle_na_telemetria_e_nos_inputs": "corrida",
+    "luzes_de_economia_estimativa_de_onde_levantar": "corrida",
+    "slip_angle_por_roda_so_lmu": "lmu",
+    "trackmap_amarela_por_setor_so_lmu": "lmu",
+    "stint_voltas_tempo_combustivel_pneus_e_ultimas_voltas": "corrida",
+    "indicadores_largada_amarela_distancia_box_reparo_combustivel_transito": "box",
+    "clima_e_previsao_em_modulos_separados": "corrida",
+    "standings_sof_no_rodape": "corrida",
+    "pneus_compactos_camada_interna": "lmu",
+    "car_damage_em_texto_e_figura_com_suspensao": "lmu",
+    "standings_ordem_das_colunas_a_escolha": "corrida",
+    "standings_status_da_sessao_icone_ou_nome": "corrida",
+    "standings_ganho_perda_da_ultima_volta": "corrida",
+    "pneu_da_frente_e_de_tras_diferentes_lmu": "lmu",
     "standings_escondido_ate_1o_tempo": "treino",
     "standings_visivel_em_treino_se_a_opcao_for_desligada": "treino",
     "pilotos_saem_ficam_apagados": "corrida",
@@ -312,7 +331,7 @@ def _track_xy(pct: float) -> tuple[float, float]:
 LMU_UPDATE_S = 0.125  # intervalo entre atualizações de posição no estilo LMU
 CHECKERED_TAIL_S = 5.0  # a chegada aparece nos últimos segundos de cada etapa
 FLAG_SCRIPT = ((0.0, 6.0, "green"), (12.0, 18.0, "yellow"), (20.0, 24.0, "blue"), (26.0, 30.0, "debris"),
-               (32.0, 36.0, "caution"), (38.0, 41.0, "red"), (43.0, 46.0, "white"))
+               (32.0, 36.0, "caution"), (38.0, 41.0, "red"), (43.0, 46.0, "white"), (48.0, 51.0, "disqualify"))
 
 
 def _dir(pct: float) -> tuple[float, float]:
@@ -535,6 +554,8 @@ class DemoProvider(Provider):
                 license_sr=None if st.lmu_style else lic_sr,
                 est_lap_time=pace,
                 tire=_TIRES[slot % len(_TIRES)] if e.cls != "ff" else None,
+                # estilo LMU: alguns carros com o pneu de trás diferente do da frente (o jogo informa frente e trás)
+                tire_rear=(_TIRES[(slot + 1) % len(_TIRES)] if st.lmu_style and slot % 3 == 0 and e.cls != "ff" else None),
                 energy_pct=energy, vehicle_raw=e.model,
                 country=None if st.lmu_style else e.country,
                 world_x=x if st.lmu_style else (_estimated_xy(true_x, true_z, d)[0] if k == player_key else None),
@@ -549,6 +570,11 @@ class DemoProvider(Provider):
 
         me = next((c for c in cars if c.is_player), None)
         timing = self._timing(st, me, info, player_key)
+        if me is not None and st.lmu_style and 12.0 <= local < 18.0:  # DEMO: o carro logo à frente do piloto está sob amarela
+            ahead = [(((c.lap_dist_pct or 0.0) - (me.lap_dist_pct or 0.0)) % 1.0, c) for c in cars if c is not me]
+            near = min((x for x in ahead if x[0] > 0.04), key=lambda x: x[0], default=None)
+            if near is not None:
+                near[1].under_yellow = True
         fuel = self._fuel(st, info, player_key, local, me)
         damage = self._damage(st, local, me)
         contact = self._contact(st, local, me)
@@ -564,6 +590,8 @@ class DemoProvider(Provider):
             flags = ["checkered"]  # nos últimos segundos de cada etapa aparece a bandeira de chegada
         self._player_idx = me.idx if me else -1
         inputs = self._inputs(me.lap_dist_pct or 0.0, local) if me else None
+        if inputs is not None:
+            inputs.pit_limiter = me.status == CarStatus.PITS  # DEMO: limitador ligado nos boxes
         remaining = max(0.0, st.total_s - (base_t if not st.timed else local * 6))
         session = SessionState(
             active=not ended, track_name=st.track, track_length_m=TRACK_LEN,
@@ -572,7 +600,13 @@ class DemoProvider(Provider):
             elapsed_s=st.total_s - remaining, total_s=st.total_s,
             incidents=None if st.lmu_style else st.incidents,
             incident_limit=None if st.lmu_style else (25 if st.incidents else None),
-            flags=flags)
+            flags=flags,
+            sector_starts=[0.0, 1 / 3, 2 / 3],
+            sector_yellow=([12.0 <= local < 18.0 or 36.0 <= local < 40.0, 12.0 <= local < 18.0, 26.0 <= local < 32.0]
+                           if st.lmu_style and not ended else None),  # DEMO (LMU): amarela em setores (só o LMU informa)
+            start_phase=self._start_phase(st, local), start_lights=self._start_lights(st, local), pit_limit_kph=60.0)
+        pit = st.pits.get(st.player)
+        pit_request = bool(pit and pit[0] - 6.0 <= local < pit[0]) if me is not None else None  # DEMO: pede a parada antes de entrar
         caps = {CAP_STANDINGS, CAP_GAPS, CAP_BEST_LAST_LAP, CAP_CAR_NUMBER, CAP_CAR_MODEL, CAP_CLASS, CAP_INPUTS,
                 CAP_STEERING_ANGLE, CAP_SHIFT_LIGHTS_DERIVED, CAP_TRACKMAP_PCT, CAP_TIRE, CAP_FUEL}
         caps.add(CAP_TRACKMAP_XY if st.lmu_style else CAP_PLAYER_XY_ESTIMATED)
@@ -596,8 +630,9 @@ class DemoProvider(Provider):
         else:
             profile = DriverProfile(license_class="A", license_sr=3.2, irating=2500,
                                     source=ProfileSource.MANUAL, notes=["Valores fictícios do modo DEMO."])
+        weather = self._weather(local)
         return Snapshot(
-            sim=Sim.DEMO, connected=True, is_demo=True,
+            sim=Sim.DEMO, connected=True, is_demo=True, weather=weather, pit_request=pit_request,
             session=session, inputs=inputs, cars=cars, player_idx=self._player_idx if me else None,
             fuel=fuel, damage=damage, contact=contact, tires=tires, pose=pose, side_traffic=side_traffic, timing=timing,
             in_garage=bool(me and me.status == CarStatus.GARAGE),
@@ -639,10 +674,41 @@ class DemoProvider(Provider):
             zw = None if st.lmu_style else (wear + 2.0, wear, wear - 3.0)  # o LMU só informa um desgaste por roda
             wheels[corner] = TireWheel(
                 temp_c=temp, optimal_c=90.0 if st.lmu_style else None, temps_c=zt, wear_zones=zw,
+                inner_c=tuple(t - 5.0 for t in zt) if st.lmu_style else None,  # LMU informa a camada interna
                 pressure_kpa=170.0 + 6.0 * math.sin(local / 7.0 + k) + 2.0 * k, wear_pct=wear,
+                slip_deg=((3.0 + 4.5 * abs(math.sin(local * 0.9 + k * 0.7))) * (1.0 if k < 2 else 0.6)) if st.lmu_style else None,  # só o LMU
                 flat=(st.lmu_style and corner == "rr" and 24.0 <= local < 30.0),
+                detached=(st.lmu_style and corner == "fl" and 20.0 <= local < 26.0),
                 stale=(not st.lmu_style and 12.0 <= local < 20.0))  # iRacing: só atualiza no pit, o resto é a última leitura
         return TireSet(wheels=wheels, compound="Medium" if st.lmu_style else None)
+
+    @staticmethod
+    def _start_phase(st: Stage, local: float) -> Optional[str]:
+        """DEMO: nos primeiros segundos da etapa há largada (luzes no estilo LMU; pronto/preparar/vai no estilo iRacing)."""
+        if local >= 5.0:
+            return None
+        if st.lmu_style:
+            return "lights"
+        return "ready" if local < 1.7 else ("set" if local < 3.4 else "go")
+
+    @staticmethod
+    def _start_lights(st: Stage, local: float) -> Optional[tuple]:
+        return (min(5, int(local * 1.2) + 1), 5) if st.lmu_style and local < 5.0 else None
+
+    @staticmethod
+    def _weather(local: float) -> WeatherState:
+        """DEMO: o tempo vai de seco a chuva e volta; a previsão (só o DEMO tem) mostra as próximas mudanças."""
+        def rain_at(t: float) -> float:
+            return max(0.0, min(100.0, 120.0 * math.sin(t / 9.0) - 25.0))
+        def sky_at(t: float) -> str:
+            r = rain_at(t)
+            return "rain" if r >= 5.0 else ("overcast" if r > 0 or math.sin(t / 9.0) > -0.1 else ("cloudy" if math.sin(t / 9.0) > -0.5 else ("partly" if math.sin(t / 9.0) > -0.8 else "clear")))
+        rain = rain_at(local)
+        wet = min(100.0, max(0.0, 8.0 + 0.9 * rain + 10.0 * math.sin(local / 15.0)))
+        slots = [WeatherSlot(m, 24.0 - 0.1 * m + 2.0 * math.sin((local + m) / 9.0), rain_at(local + m * 0.6), sky_at(local + m * 0.6))
+                 for m in (15, 30, 45, 60)]
+        return WeatherState(air_c=24.0 + 2.0 * math.sin(local / 20.0), track_c=33.0 + 3.0 * math.sin(local / 20.0) - 0.05 * rain,
+                            rain_pct=rain, wetness_pct=wet, sky=sky_at(local), forecast=slots)
 
     @staticmethod
     def _contact(st: Stage, local: float, me) -> Optional[ContactState]:
@@ -699,4 +765,5 @@ class DemoProvider(Provider):
             abs_active=brake > 0.55, tc_active=throttle > 0.75 and phase < 0.34,  # só no DEMO: aparece o aviso dourado
             lockup=brake > 0.93,
             lat_g=steer * 2.4, long_g=0.7 * throttle - 1.7 * brake,
+            slip_deg=-steer * 9.0 + 3.0 * math.sin(pct * 40.0) if speed > 6.0 else None,  # DEMO: ângulo do corpo
         )

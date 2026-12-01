@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 
-from ..core.damage import damage_view, format_seconds
+from ..core.damage import damage_view, format_seconds, get_damage_view_mode
 from ..core.model import DAMAGE_ZONES
 from ..core.i18n import tr
 from . import theme
@@ -18,6 +18,8 @@ HEADER_H = 28.0
 _LEVEL = {"ok": theme.GREEN, "warn": theme.YELLOW, "danger": theme.RED}
 _SEV = (theme.GREEN, theme.YELLOW, theme.RED)  # 0 nenhuma, 1 leve, 2 forte
 _NEUTRAL = "#3a3a44"
+_SHORT = {"front_left": "fl", "front_right": "fr", "rear_left": "rl", "rear_right": "rr"}
+_STATE_COLOR = {"ok": theme.GREEN, "warn": theme.YELLOW, "danger": theme.RED}
 
 
 class DamageModule(ModuleWindow):
@@ -35,13 +37,15 @@ class DamageModule(ModuleWindow):
             p.setFont(make_font(14, True))
             p.drawText(QRectF(10, HEADER_H, w - 20, h - HEADER_H), Qt.AlignCenter, v.message or "SEM DADOS")
             return
-        y = self._car(p, w, HEADER_H + 6, v)
-        p.setPen(QColor(_LEVEL[v.level]))
-        p.setFont(make_font(14, True))
-        p.drawText(QRectF(8, y, w - 16, 22), Qt.AlignCenter, v.headline)
-        y += 24
+        text = get_damage_view_mode(self.options) == "text"
+        y = self._rows(p, w, HEADER_H + 6, v) if text else self._car(p, w, HEADER_H + 6, v)
+        if not text:  # visão em texto: o resumo (Aero/Body/Susp/Tyre) já diz tudo, sem faixa de "peça solta" nem título
+            p.setPen(QColor(_LEVEL[v.level]))
+            p.setFont(make_font(14, True))
+            p.drawText(QRectF(8, y, w - 16, 22), Qt.AlignCenter, v.headline)
+            y += 24
         for tag, on, color in ((tr("PEÇA SOLTA"), v.detached, theme.RED), (tr("SUPERAQUECENDO"), v.overheating, theme.YELLOW)):
-            if on:
+            if on and not text and y + 20 <= h:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(color))
                 p.drawRoundedRect(QRectF(16, y, w - 32, 20), 3, 3)
@@ -50,6 +54,8 @@ class DamageModule(ModuleWindow):
                 p.drawText(QRectF(16, y, w - 32, 20), Qt.AlignCenter, tag)
                 y += 24
         for label, secs in v.repair_lines:
+            if y + 22 > h:
+                break
             p.setPen(QColor(theme.GRAY))
             p.setFont(make_font(12, True))
             p.drawText(QRectF(14, y, w * 0.6, 22), Qt.AlignVCenter | Qt.AlignLeft, label)
@@ -86,6 +92,20 @@ class DamageModule(ModuleWindow):
         p.drawRoundedRect(QRectF(cx - 18, top + 5, 36, 7), 3, 3)
         p.setBrush(col["rear"])
         p.drawRoundedRect(QRectF(cx - 18, top + bh - 12, 36, 7), 3, 3)
+        # suspensão: mola em zigue-zague de cada roda até o corpo (cinza = o simulador não informa; vermelho = roda solta)
+        for name, sx, sy in (("front_left", -1, 0), ("front_right", 1, 0), ("rear_left", -1, 1), ("rear_right", 1, 1)):
+            st = v.susp_corners.get(_SHORT[name])
+            p.setPen(QPen(QColor(_NEUTRAL if st is None else (theme.RED if st == "danger" else theme.GREEN)), 1.6))
+            yy = (top + 8 + wh / 2) if sy == 0 else (top + bh - 8 - wh / 2)
+            x0 = cx + sx * (bw / 2 + 4)
+            pts = [(x0, yy)] + [(x0 - sx * (2.0 + 2.0 * i), yy + (-3.5 if i % 2 else 3.5)) for i in range(4)] + [(x0 - sx * 11.0, yy)]
+            for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+                p.drawLine(ax, ay, bx, by)
+            if v.tyre_corners.get(_SHORT[name]) == "danger":  # pneu furado: contorno vermelho na roda
+                x = cx + sx * (bw / 2 + 4) - (ww if sx < 0 else 0)
+                p.setPen(QPen(QColor(theme.RED), 2.0))
+                p.setBrush(Qt.NoBrush)
+                p.drawRoundedRect(QRectF(x - 1, (top + 8 if sy == 0 else top + bh - 8 - wh) - 1, ww + 2, wh + 2), 4, 4)
         # percentual no centro (100% = sem avarias; só existe quando há regiões)
         p.setFont(make_font(22, True))
         if v.health_pct is None:
@@ -96,3 +116,25 @@ class DamageModule(ModuleWindow):
             txt = f"{v.health_pct:.0f}%"
         p.drawText(QRectF(cx - bw / 2 + 12, top + bh / 2 - 16, bw - 24, 32), Qt.AlignCenter, txt)
         return top + bh + 8
+
+    @staticmethod
+    def _rows(p: QPainter, w: float, y0: float, v) -> float:
+        """Visão em texto: Aero / Body / Susp / Tyre com o estado de cada um; "n/a" quando o simulador não informa."""
+        words = {"ok": "OK", "warn": tr("LEVE"), "danger": tr("FORTE")}
+        rows = (("Aero", v.aero, {"danger": tr("SOLTA")}),
+                ("Body", v.body, {}),
+                ("Susp", v.susp, {"danger": tr("ROTA")}),
+                ("Tyre", v.tyre, {"danger": tr("FURADO")}))
+        y = y0
+        for label, st, special in rows:
+            p.setPen(QColor(theme.GRAY))
+            p.setFont(make_font(19, True))
+            p.drawText(QRectF(14, y, w * 0.4, 30), Qt.AlignVCenter | Qt.AlignLeft, label)
+            p.setPen(QColor(_STATE_COLOR.get(st, theme.GRAY)))
+            p.setFont(make_font(21, True))
+            txt = "n/a" if st is None else special.get(st, words[st])
+            if label == "Body" and st is not None and v.health_pct is not None:
+                txt += f"  {v.health_pct:.0f}%"
+            p.drawText(QRectF(w * 0.30, y, w * 0.70 - 14, 30), Qt.AlignVCenter | Qt.AlignRight, txt)
+            y += 33
+        return y + 2

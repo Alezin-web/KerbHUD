@@ -12,7 +12,7 @@ from ..core import brands, spotter, visibility, winapi
 from ..core.log import get_logger
 from ..core.paths import config_dir
 from ..core.engine import Engine
-from ..core.layout import (COMPANIONS, MODULES, design_size, Layout, LayoutStore, ScreenInfo, pick_screen, pixels_to_rect,
+from ..core.layout import (COMPANIONS, MODULES, design_size, hug_size, refit_size, Layout, LayoutStore, ScreenInfo, pick_screen, pixels_to_rect,
                            preset_corrida, rect_to_pixels)
 from ..core.model import Snapshot
 from .context import ModuleContext
@@ -87,6 +87,9 @@ class OverlayManager(QObject):
             w.set_opacity(st.opacity)
             w.options = layout.modules[COMPANIONS[mid]].options if mid in COMPANIONS else st.options  # mesmo dict do layout: mudanças são persistidas
             w.set_reference_width(pick_screen(st.screen, screens, primary).w)  # base da escala de texto fixa
+            hug = hug_size(mid, w.options, wd, ht)
+            if hug is not None:  # moldura colada no desenho (layout salvo com outra proporção)
+                w.setGeometry(x, y, int(round(hug[0])), int(round(hug[1])))
             w.fit_min_size()  # monitor de outra proporção: não deixa o conteúdo cortado
             w.set_always_on_top(layout.always_on_top)
         self._sync_visibility()
@@ -229,7 +232,9 @@ class OverlayManager(QObject):
 
     # ---- opções dos módulos --------------------------------------------- #
     def set_option(self, mid: str, key: str, value) -> None:
+        old = dict(self.layout.modules[mid].options)
         self.layout.modules[mid].options[key] = value
+        self._refit_window(mid, old)
         self.windows[mid].update()
         for comp, main in COMPANIONS.items():
             if main == mid:
@@ -240,6 +245,19 @@ class OverlayManager(QObject):
                 self.windows[comp].update()
                 self._sync_visibility()  # a janela de apoio liga/desliga conforme o modo
         self._schedule_save()
+
+    def _refit_window(self, mid: str, old_options: dict) -> None:
+        """Opção que muda o tamanho do desenho (colunas do Standings, visual do Car Damage/Pneus): a janela expande
+        junto, mantendo o texto no mesmo tamanho, em vez de esconder as últimas colunas."""
+        try:
+            win = self.windows[mid]
+            x, y, w, h = win._geom()
+            new = refit_size(mid, old_options, self.layout.modules[mid].options, w, h,
+                             win.fixed_scale_px() if win.FIXED_SCALE else 1.0)
+            if new is not None:
+                win.setGeometry(x, y, int(round(new[0])), int(round(new[1])))
+        except (AttributeError, TypeError, ValueError, KeyError):
+            get_logger().warning("Não foi possível reajustar a janela de %s", mid, exc_info=True)
 
     def _regroup_companion(self, main: str, comp: str, mode: str) -> None:
         """Ao trocar o SPOTTER entre "juntas" e "separadas", reaproveita a posição atual: separando, a janela principal

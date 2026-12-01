@@ -29,6 +29,7 @@ class SectorFlagWatch:
         self._count: list[Counter] = []
         self._since: list[Optional[float]] = []
         self._last_store = -1e9
+        self.active: list[bool] = []  # por setor: mudou do normal e se manteve (amarela naquele setor)
 
     def baseline(self, i: int) -> Optional[int]:
         if i >= len(self._count) or sum(self._count[i].values()) < MIN_BASE_SAMPLES:
@@ -64,14 +65,18 @@ class SectorFlagWatch:
         if len(vals) > 1 and all(differs):  # todos mudaram juntos: estado geral, não amarela de setor
             differs = [False] * len(vals)
         yellow = False
+        act = []
         for i, d in enumerate(differs):
+            on = False
             if d:
                 if self._since[i] is None:
                     self._since[i] = now
                 if now - self._since[i] >= HOLD_S:
-                    yellow = True
+                    yellow = on = True
             else:
                 self._since[i] = None
+            act.append(on)
+        self.active = act
         self._store(now, vals)
         return yellow
 

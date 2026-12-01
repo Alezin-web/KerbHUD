@@ -82,7 +82,7 @@ class TestViewModel(unittest.TestCase):
         self.assertEqual([vm.gear_label(g) for g in (-1, 0, 1, 7)], ["R", "N", "1", "7"])
 
     def test_channels_defaults_and_garbage(self):
-        self.assertTrue(all(vm.get_channels({}).values()))
+        self.assertTrue(all(v for k, v in vm.get_channels({}).items() if k not in vm.DEFAULT_OFF_CHANNELS))
         c = vm.get_channels({"channels": {"brake": False, "rpm": "no", "xyz": False}})
         self.assertFalse(c["brake"])
         self.assertTrue(c["rpm"])  # valor inválido -> padrão
@@ -125,7 +125,7 @@ class TestViewModel(unittest.TestCase):
         self.assertEqual(vm.nice_ceiling(0, 50), 50)
 
     def test_lane_layout_fills_area_and_respects_weights(self):
-        ch = {c: True for c in vm.CHANNELS}
+        ch = {c: c not in vm.DEFAULT_OFF_CHANNELS for c in vm.CHANNELS}
         lanes = vm.enabled_lanes(ch)
         self.assertEqual([l[0] for l in lanes], ["pedals", "speed", "rpm", "steering"])
         rects = vm.lane_layout(lanes, 10, 10, 500, 190, gap=6)

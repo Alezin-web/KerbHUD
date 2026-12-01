@@ -46,6 +46,15 @@ class RelativeOptions:
     fight_s: float = DEFAULT_FIGHT_S
     show_irating: bool = True
     animations: bool = True  # linhas deslizam e piscam em ultrapassagens
+    show_race_time: bool = True  # tempo de corrida no rodapé
+    show_lap: bool = True  # volta atual/total no rodapé
+    show_sr: bool = True  # SR (safety rating / licença no iRacing, Safety Rank no LMU)
+    show_dr: bool = True  # DR (Driver Rank do LMU)
+
+    @property
+    def show_footer(self) -> bool:
+        """Sem tempo de corrida e sem volta, o rodapé inteiro some."""
+        return self.show_race_time or self.show_lap
 
 
 def get_relative_options(options: dict) -> RelativeOptions:
@@ -63,7 +72,9 @@ def get_relative_options(options: dict) -> RelativeOptions:
     except (TypeError, ValueError):
         fight = DEFAULT_FIGHT_S
     return RelativeOptions(_int("ahead", DEFAULT_AHEAD), _int("behind", DEFAULT_BEHIND), fight,
-                           o.get("show_irating", True) is not False, o.get("animations", True) is not False)
+                           o.get("show_irating", True) is not False, o.get("animations", True) is not False,
+                           o.get("show_race_time", True) is not False, o.get("show_lap", True) is not False,
+                           o.get("show_sr", True) is not False, o.get("show_dr", True) is not False)
 
 
 # ---- geometria do módulo ------------------------------------------------- #
@@ -73,7 +84,7 @@ NAME_FONT_PX = 18.0  # tamanho do nome do piloto (referência de legibilidade)
 
 def relative_design_size(options: dict) -> tuple[float, float]:
     o = get_relative_options(options)
-    return DESIGN_W, HEADER_H + (o.ahead + 1 + o.behind) * ROW_H + FOOTER_H
+    return DESIGN_W, HEADER_H + (o.ahead + 1 + o.behind) * ROW_H + (FOOTER_H if o.show_footer else 0.0)
 
 
 # ---- modelo -------------------------------------------------------------- #

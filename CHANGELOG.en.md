@@ -1,4 +1,58 @@
+## 0.19.0
+
+![What's new in 0.19](novidades-0.19.0.png)
+
+**More customizable Relative and Fuel**
+* **Relative:** in Config, Relative, you can hide the **race time**, the **lap (Lap)**, the **SR** and the **DR**. With no race time and no lap, the whole footer goes away and the module gets shorter.
+* **Fuel:** choose the **rows** (AVG, LAST = last lap, TARGET = how much you must use per lap to reach the end, MAX, MIN), the **columns** (USE, LAPS, ADD, END) and whether the last laps are shown. The module fits whatever stays on. The default is the same as before.
+
+**New modules: Stint and per-wheel Slip angle**
+* **New SLIP ANGLE module** (off by default): the slip of each wheel (FL/FR on top, RL/RR below) as animated bars growing from the centre outwards, with the current value in white, the recent **peak** in orange and a red mark on the bar. Only **Le Mans Ultimate** reports this (estimated from the tyre contact velocities); in iRacing the module says there is no data.
+* **New STINT module** (off by default; turn it on in the modules menu): summarises the run since the last pit exit: laps, time, fuel used, average (pit laps and very slow laps excluded), best lap and tyre wear, consistency (± spread of the good laps next to the average) and a table of the last laps (3, 5 or 8) with time, gap to the stint's best, fuel and tyre wear for each lap. In/out laps show as PIT on a reddish row. It only uses what the sim reports; anything missing shows as "-".
+
+**Track Map**
+* **Track Map: yellow line on sectors under yellow flag** (LMU). The sector's stretch is highlighted in yellow on the track; KerbHUD learns where each sector starts from your car's sector changes. iRacing only reports the sector limits, not which one is yellow, so nothing is drawn there. It can be turned off in the Track Map options.
+
+**Inputs**
+* **Inputs: fuel-saving lights (an estimate, off by default).** When fuel (or energy in LMU) won't last to the end at your pace, the Inputs module shows 5 lights above the speed that fill as you near the point where you should lift off before braking, and all light up (green, "LIFT≈") between that point and the brake zone. The point is an **estimate** from your last clean lap (brake zones after full-throttle straights) and how much you need to save per lap; it only appears after a lap without a pit stop. Enable it in the Inputs module options.
+
+**More customizable Standings**
+* **Column order:** in Config, Standings, "Column order": pick a column and use Move up/Move down. The module width does not change.
+* **Session status:** show only the icon (R, Q, P), only the name (RACE, QUALIFY, PRACTICE) or both.
+* **Last-lap gain/loss:** new optional "Δ Last" column: how far each car's last lap was from the best lap it had before it (green = beat its own best, red = behind it). Without a previous best it shows "—". Per sector, the Delta module has the option "Sectors: show how far the last lap was from your best sector".
+* **Tyres as letters:** in "Tyre style" pick "Letters" and the column shows, for example, MMMM (Medium all round) or HHMM (front Hard, rear Medium), each letter in the compound colour. The game reports only front and rear.
+* **LMU, tyres:** when the front and rear compounds differ, the column shows both tyres side by side (can be turned off). The game reports only front and rear, not each wheel.
+
+**Standings:** new option **iRating: show how much you are gaining/losing (race)**: ▲/▼ with the projected (estimated) change next to the iRating, like in Relative. On in new layouts; existing saved layouts keep it off so the module does not change size (turn it on in Settings if you like).
+
+**Indicator panel (replaces Status)**
+* The **Status** module is now **Indicators**: coloured stripes that light up when something matters: **START** (start lights in LMU; ready/set/go in iRacing; "GO" right after), **YELLOW** (with the distance and side of the nearest car under yellow, e.g. "<250m" on the left, "230m>" on the right; only LMU reports which cars are under yellow), **BLUE**, **FINISH**, **PIT REQ**, **PIT STOP**, **SPEEDING** (in the pits above the limit, when the game reports the limit: iRacing), **REPAIRS** (with the repair time), **LOW FUEL** and **TRAFFIC** (distance to the car ahead and how many cars are within 5 s and 10 s).
+* More detail: **PIT STOP** shows the pit clock (stays highlighted a few seconds after leaving), **LIMITER** (pit limiter on, with the speed), **SPEEDING** with the largest excess and time over the limit (manual limit in Settings, for when the game does not report it), **DISQUALIFIED**, **BLUE** with its duration and the class of the car behind (estimate), **YELLOW** also behind ("-25m") with configurable range ahead and behind, **TRAFFIC** after leaving the pits shows how soon the car coming from behind arrives and **LOW FUEL** with a configurable lap threshold.
+* Pick **only the lit ones** (the panel disappears when nothing matters) or **all always visible** (dimmed when inactive), the maximum number of lit stripes and which indicators to use.
+* It only lights with real data: what the game does not report never lights. The **version** and **connection** now show in the main window's status bar.
+* In already saved layouts the panel starts at the size Status had: enlarge the window to see every stripe.
+
+**New modules: Weather and Weather forecast**
+* **Weather:** **air** and **track** temperature, **rain** now and **dry track** (%). °C/°F option.
+* **Weather forecast** (separate module): now + 4 slots, with a sky icon, temperature and rain chance.
+* They only show what the simulator reports. The **forecast** depends on the simulator publishing it; today neither one does in shared memory, so outside DEMO the module says "No forecast published by the simulator" instead of making one up.
+* On in new layouts (Race and Practice). In already saved layouts they start **hidden**: turn them on from the tray menu.
+
+**Standings:** new option **SOF (strength of field) in the footer** (iRacing; on by default): computed with the iRacing formula over the iRatings of your class.
+
+**Slip angle**
+* **Telemetry:** new **Slip angle** channel (off by default; turn it on in Settings, Telemetry, Channels): -20° to +20° graph and the value beside it.
+* **Inputs:** options **Show slip angle in the graph** and **Show the slip angle number** (both off by default).
+* It is the **car body angle** (where the nose points versus where the car travels), computed from the car velocity; it is not each tyre slip, which the games do not report. Positive = the car travels to the right of the nose. Stopped, slow or in reverse, no value is shown ("-").
+
+**Tyres and Car Damage**
+* **The window follows the options:** turning on a Standings column (iRating, Δ Last...) or switching the Car Damage/Tyres view **expands the window** at the same text scale instead of hiding the last columns (such as NRG).
+* **Compact tyres:** in Settings, Tyres, pick the **Compact** view: a 2x2 grid with only the tyre **inner layer** temperatures (left / centre / right), LMU-style. The module can be much smaller. iRacing does not report an inner layer, so it shows the temperature it does report. The default stays the full view.
+* **Car Damage as text or figure:** in Settings, Car Damage, pick **Figure** (car from above, now with **suspension symbols** on each wheel) or **Text** (Aero / Body / Susp / Tyre, with large letters and its own wider, shorter window shape). Anything the game does not report shows "n/a". Suspension: the game only reports a detached wheel; Tyre: flat tyre.
+
 ## 0.18.0
+
+![What's new in 0.18](novidades-0.18.0.png)
 
 **Radar** (new options in Config, Radar; all can be turned on and off)
 * **Car colors by situation:** leader, same lap, laps ahead, laps behind and car in the pits, instead of the class color (the proximity alert becomes an outline). Optional: the default is still by class.

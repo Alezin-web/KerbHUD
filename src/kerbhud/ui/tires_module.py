@@ -15,7 +15,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 
 from ..core.i18n import tr
-from ..core.tireview import format_pressure, get_pressure_unit, tire_view
+from ..core.tireview import format_pressure, get_pressure_unit, get_tire_view_mode, tire_view
 from . import theme
 from .module_base import ModuleWindow, make_font
 
@@ -46,6 +46,9 @@ class TiresModule(ModuleWindow):
             p.setPen(QColor(theme.GRAY))
             p.setFont(make_font(14, True))
             p.drawText(QRectF(10, HEADER_H, w - 20, h - HEADER_H), Qt.AlignCenter, v.message or "SEM DADOS")
+            return
+        if get_tire_view_mode(self.options) == "compact":
+            self._compact(p, w, h, v)
             return
         unit = get_pressure_unit(self.options)
         top = HEADER_H + 4
@@ -149,3 +152,39 @@ class TiresModule(ModuleWindow):
             p.setPen(QColor(theme.GRAY))
             p.setFont(make_font(10, True))
             p.drawText(QRectF(x, py, iw, 14), Qt.AlignCenter, f"{format_pressure(c.pressure_kpa, unit)} {unit}")
+
+    @staticmethod
+    def _compact(p: QPainter, w: float, h: float, v) -> None:
+        """Visual compacto (como o do LMU): grade 2x2 só com as temperaturas da camada INTERNA (esquerda / centro /
+        direita). Sem camada interna no simulador (iRacing), mostra a temperatura que ele informa."""
+        top = HEADER_H + 2
+        gap = 6.0
+        cw, ch = (w - 3 * gap) / 2, (h - top - 2 * gap) / 2
+        any_inner = any(c.has_inner for c in v.cells.values())
+        p.setPen(QColor(theme.GRAY))
+        p.setFont(make_font(10, True))
+        p.drawText(QRectF(0, top - 2, w, 12), Qt.AlignCenter, tr("CAMADA INTERNA") if any_inner else tr("TEMPERATURA"))
+        top += 12
+        ch = (h - top - 2 * gap) / 2
+        for corner, (sx, sy) in _POS.items():
+            c = v.cells[corner]
+            x, y = gap + sx * (cw + gap), top + gap * 0.5 + sy * (ch + gap)
+            bad = c.flat or c.detached
+            col = QColor(theme.RED if bad else c.inner_colors[1])
+            fill = QColor(col)
+            fill.setAlphaF(0.16)
+            p.setPen(QPen(col, 1.6))
+            p.setBrush(fill)
+            p.drawRoundedRect(QRectF(x, y, cw, ch), 6, 6)
+            t = c.inner_c
+            p.setPen(QColor(theme.WHITE))
+            p.setFont(make_font(20, True))
+            p.drawText(QRectF(x, y + 2, cw, ch * 0.5), Qt.AlignCenter,
+                       ("FURADO" if c.flat else "SOLTO") if bad else ("-" if t is None else f"{t:.0f}°"))
+            zw = (cw - 12) / 3
+            for i in range(3):
+                z = c.inner[i]
+                p.setPen(QColor(c.inner_colors[i]))
+                p.setFont(make_font(11, True))
+                p.drawText(QRectF(x + 6 + i * zw, y + ch * 0.55, zw, ch * 0.4), Qt.AlignCenter,
+                           "-" if z is None else f"{z:.0f}")

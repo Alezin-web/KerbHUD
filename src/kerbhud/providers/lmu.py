@@ -16,6 +16,8 @@ import re
 import time
 from typing import Optional
 
+from ..core.slip import body_slip_deg
+from ..core.weather import lmu_weather
 from ..core.assists import lockup
 from ..core.sectorflags import FinishWatch, SectorFlagWatch
 from ..core.laptiming import LapRaw, LapTimer
@@ -75,6 +77,9 @@ def energy_percent(raw: float) -> Optional[float]:
     return raw * 100.0 if raw <= 1.0 else min(raw, 100.0)
 
 
+from ..core.slipwheels import wheel_slip_deg  # noqa: E402
+
+
 def tire_set(telem) -> Optional[TireSet]:
     """Rodas do carro do piloto (rF2: FL, FR, RL, RR; temperaturas em Kelvin, desgaste 1 = novo). VERIFICAR no jogo."""
     wheels: dict[str, TireWheel] = {}
@@ -86,7 +91,10 @@ def tire_set(telem) -> Optional[TireSet]:
         press = float(w.mPressure) if 0 < w.mPressure < 1000 else None
         wear = float(w.mWear) * 100.0 if 0.0 <= w.mWear <= 1.001 else None
         zones = tuple(t - 273.15 for t in temps) if all(t > 100.0 for t in temps) else None  # esquerda/centro/direita
-        wheels[corner] = TireWheel(temp_c=temp, optimal_c=opt_c, pressure_kpa=press, wear_pct=wear, temps_c=zones,
+        inn = [float(t) for t in w.mTireInnerLayerTemperature]
+        inner = tuple(t - 273.15 for t in inn) if all(t > 100.0 for t in inn) else None  # camada interna (Kelvin)
+        wheels[corner] = TireWheel(temp_c=temp, optimal_c=opt_c, pressure_kpa=press, wear_pct=wear, temps_c=zones, inner_c=inner,
+                                   slip_deg=wheel_slip_deg(float(w.mLateralPatchVel), float(w.mLongitudinalGroundVel)),
                                    flat=bool(w.mFlat), detached=bool(w.mDetached))
     if not any(w.temp_c is not None or w.pressure_kpa is not None or w.wear_pct is not None
                for w in wheels.values()):
@@ -166,7 +174,7 @@ class LmuProvider(Provider):
         self._lap_timer = LapTimer()
         self._sectors = SectorFlagWatch()
         self._finish = FinishWatch()
-        self._extra: dict[int, tuple[Optional[str], Optional[float]]] = {}  # mID -> (pneu, energia%)
+        self._extra: dict[int, tuple[Optional[str], Optional[float], Optional[str]]] = {}  # mID -> (pneu da frente, energia%, pneu de trás)
         self._extra_at = 0.0
         self._extra_debug: dict = {}
 
@@ -260,10 +268,11 @@ class LmuProvider(Provider):
             if t.mEngineMaxRPM <= 0:
                 continue
             tire = normalize_compound(_txt(t.mFrontTireCompoundName))
+            rear = normalize_compound(_txt(getattr(t, "mRearTireCompoundName", b"")))
             energy = energy_percent(float(t.mVirtualEnergy))
             if energy is not None and sample is None:
                 sample = float(t.mVirtualEnergy)
-            extra[int(t.mID)] = (tire, energy)
+            extra[int(t.mID)] = (tire, energy, rear)
         self._extra = extra
         self._extra_debug = {"telemetria_validas": len(extra), "veiculos_ativos": n,
                              "mVirtualEnergy(amostra bruta)": sample}
@@ -292,6 +301,9 @@ class LmuProvider(Provider):
             laps_total=info.mMaxLaps if 0 < info.mMaxLaps < 100000 else None,
             flag=flag_name(info.mGamePhase) if active else None,
             in_realtime=bool(info.mInRealtime),
+            start_phase="lights" if active and int(info.mGamePhase) == 4 else None,  # contagem de largada (VERIFICAR no jogo)
+            start_lights=(max(0, min(int(info.mStartLight), int(info.mNumRedLights))), int(info.mNumRedLights))
+            if active and int(info.mGamePhase) == 4 and int(info.mNumRedLights) > 0 else None,
         )
 
         cars: list[CarState] = []
@@ -340,8 +352,9 @@ class LmuProvider(Provider):
                 fwd_x=fwd[0] if fwd else None,
                 fwd_z=fwd[1] if fwd else None,
                 vehicle_raw=" ".join(x for x in (vname, _txt(v.mVehFilename)) if x) or None,
+                under_yellow=bool(v.mUnderYellow),  # VERIFICAR no jogo
             )
-            car.tire, car.energy_pct = self._extra.get(int(v.mID), (None, None))
+            car.tire, car.energy_pct, car.tire_rear = self._extra.get(int(v.mID), (None, None, None))
             if car.is_player:
                 player_idx = i
             cars.append(car)
@@ -431,6 +444,7 @@ class LmuProvider(Provider):
                          f"mFlag={int(me_v.mFlag) if me_v is not None else None} fim={int(me_v.mFinishStatus) if me_v is not None else None} "
                          f"underYellow={bool(me_v.mUnderYellow) if me_v is not None else None} "
                          f"yellowState={bytes(info.mYellowFlagState)!r} repouso={[self._sectors.baseline(i) for i in range(3)]}")
+            session.sector_yellow = list(self._sectors.active) or None  # VERIFICAR: ordem de mSectorFlag = setor 1, 2, 3
             caps.add(CAP_FLAGS)
         profile = self._profile(caps)
         debug = {"mCurrentET": float(info.mCurrentET), "mStartET": float(info.mStartET),
@@ -449,9 +463,12 @@ class LmuProvider(Provider):
             debug["pose_candidatos"] = " | ".join(f"{k} {v:.2f}" for k, v in self._ori_cal.top()) + f" | n={self._ori_cal.n}"
             debug["pose_giro_volante"] = round(self._turn.evidence, 2)  # |valor| >= 0,6: o lado esquerdo vem do volante
         timing = self._timing(me_v, telem, cars, player_idx, track_name)
+        weather = lmu_weather(info.mAmbientTemp, info.mTrackTemp, info.mRaining, info.mAvgPathWetness, info.mDarkCloud) \
+            if active else None  # °C; chuva, pista molhada e nuvens de 0 a 1 (VERIFICAR no jogo); sem previsão
         return Snapshot(
             sim=Sim.LMU, connected=True, session=session, inputs=inputs, cars=cars, timing=timing,
-            player_idx=player_idx, profile=profile, capabilities=frozenset(caps), fuel=fuel, damage=damage, contact=contact, tires=tires, pose=pose,
+            player_idx=player_idx, profile=profile, capabilities=frozenset(caps), fuel=fuel, damage=damage, contact=contact, tires=tires, pose=pose, weather=weather,
+            pit_request=(int(me_v.mPitState) == 1) if (active and me_v is not None) else None,  # rF2: 1 = pedido (VERIFICAR no jogo)
             in_garage=(next((c.status == CarStatus.GARAGE for c in cars if c.is_player), None)),  # VERIFICAR no jogo
             warnings=warnings,
             status_text="Le Mans Ultimate conectado" if active else "LMU conectado (sem sessão ativa)",
@@ -509,6 +526,8 @@ class LmuProvider(Provider):
             throttle_applied=max(0.0, min(1.0, float(t.mFilteredThrottle))),  # com auto-blip
             lat_g=-float(t.mLocalAccel.x) / G_MS2, long_g=-float(t.mLocalAccel.z) / G_MS2,  # rF2: +x = esquerda, +z = para trás (VERIFICAR no jogo)
             lockup=lockup(speed, float(t.mUnfilteredBrake), [float(w.mLongitudinalPatchVel) for w in t.mWheels]),
+            pit_limiter=bool(t.mSpeedLimiter) if hasattr(t, "mSpeedLimiter") else None,  # VERIFICAR no jogo
+            slip_deg=body_slip_deg(-float(lv.z), -float(lv.x)),  # rF2: +z = para trás, +x = esquerda (VERIFICAR no jogo)
         )
 
     def _profile(self, caps: set) -> DriverProfile:

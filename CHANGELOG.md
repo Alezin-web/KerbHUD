@@ -1,4 +1,58 @@
+## 0.19.0
+
+![Novidades da 0.19](novidades-0.19.0.png)
+
+**Relative e Combustível mais personalizáveis**
+* **Relative:** em Config, Relative, dá para esconder o **tempo de corrida**, a **volta (Lap)**, o **SR** e o **DR**. Sem tempo de corrida e sem volta, o rodapé inteiro some e o módulo fica mais baixo.
+* **Combustível:** escolha as **linhas** (MÉD, ÚLT = última volta, ALVO = quanto precisa gastar por volta para chegar ao fim, MÁX, MÍN), as **colunas** (USO, VOLTAS, ABAST., FIM) e se as últimas voltas aparecem. O módulo se ajusta ao que ficar ligado. O padrão continua igual ao de antes.
+
+**Novos módulos: Stint e Slip angle por roda**
+* **Novo módulo SLIP ANGLE** (desligado por padrão): o slip de cada roda (FL/FR em cima, RL/RR embaixo) em barras animadas que crescem do centro para fora, com o valor atual em branco, o **pico** recente em laranja e uma marca vermelha na barra. Só o **Le Mans Ultimate** informa isso (estimado das velocidades do contato do pneu); no iRacing o módulo avisa que não há dado.
+* **Novo módulo STINT** (desligado por padrão; ligue no menu de módulos): resume o trecho desde a última saída dos boxes: voltas, tempo, combustível gasto, média (sem voltas de box nem muito lentas), melhor volta e quanto os pneus desgastaram, a regularidade (±desvio das voltas boas ao lado da média) e uma tabela das últimas voltas (3, 5 ou 8, à escolha) com tempo, diferença para a melhor do stint, combustível e desgaste de pneu de cada volta. A volta de entrada/saída dos boxes aparece como PIT, com fundo avermelhado. Só usa o que o simulador informa; o que faltar aparece como "-".
+
+**Track Map**
+* **Track Map: linha amarela nos setores sob bandeira amarela** (LMU). O trecho do setor fica destacado em amarelo no traçado; o KerbHUD aprende onde cada setor começa pela mudança de setor do seu carro. O iRacing só informa os limites dos setores, não qual está amarelo, então lá nada é desenhado. Dá para desligar nas opções do Track Map.
+
+**Inputs**
+* **Inputs: luzes de economia de combustível (estimativa, desligadas por padrão).** Quando o combustível (ou a energia, no LMU) não chega ao fim no seu ritmo, o módulo Inputs mostra, em cima da velocidade, 5 luzes que enchem ao se aproximar do ponto onde levantar o pé antes da freada e acendem todas (verde, "LIFT≈") entre esse ponto e a freada. O ponto é **estimado** a partir da sua última volta limpa (zonas de freada depois de retas de acelerador cheio) e de quanto é preciso economizar por volta; só aparece depois de uma volta sem box. Ative em Opções do módulo Inputs.
+
+**Standings mais personalizável**
+* **Ordem das colunas:** em Config, Standings, "Ordem das colunas": escolha uma coluna e use Subir/Descer. A largura do módulo não muda.
+* **Status da sessão:** mostre só o ícone (R, Q, P), só o nome (RACE, QUALIFY, PRACTICE) ou os dois.
+* **Ganho/perda da última volta:** nova coluna opcional "Δ Last": quanto a última volta de cada carro ficou da melhor volta que ele tinha antes dela (verde = bateu a própria melhor, vermelho = ficou atrás). Sem a melhor volta anterior, fica "—". Por setor, no módulo Delta há a opção "Setores: mostrar quanto a última volta ficou atrás do melhor setor".
+* **Pneus em letras:** em "Estilo do pneu" escolha "Letras" e a coluna mostra, por exemplo, MMMM (Medium nos quatro cantos) ou HHMM (frente Hard, trás Medium), cada letra na cor do composto. O jogo informa só frente e trás.
+* **LMU, pneus:** quando o composto da frente e o de trás são diferentes, a coluna mostra os dois pneus lado a lado (desligável). O jogo informa só frente e trás, não cada roda.
+
+**Standings:** nova opção **iRating: mostrar quanto está ganhando/perdendo (corrida)**: ▲/▼ com a variação projetada (estimativa) ao lado do iRating, como no Relative. Vem ligada nos layouts novos; quem já tinha layout salvo continua com ela desligada, para o módulo não mudar de tamanho (ligue em Config se quiser).
+
+**Painel de indicadores (substitui o Status)**
+* O módulo **Status** virou o **Indicadores**: blocos chapados e coloridos (texto centralizado em negrito, como nas placas de aviso) que acendem quando algo importa: **START** (luzes de largada no LMU; pronto/preparar/vai no iRacing; "GO" logo depois), **YELLOW** (com a distância e o lado do carro sob amarela mais próximo, ex.: "<250m" à esquerda, "230m>" à direita; só o LMU informa quais carros estão sob amarela), **BLUE**, **FINISH**, **PIT REQ**, **PIT STOP**, **SPEEDING** (nos boxes acima do limite, quando o jogo informa o limite: iRacing), **REPAIRS** (com o tempo de reparo), **LOW FUEL** e **TRAFFIC** (distância do carro à frente e quantos carros estão a até 5 s e 10 s). A bandeira **amarela** mostra há quantos segundos está de pé (como a azul); as faixas entram e saem com um fade suave, sem quadro de fundo, e a moldura vermelha abraça as faixas (arrastar muda só a escala).
+* Mais detalhes: **PIT STOP** mostra o relógio de box (fica em destaque alguns segundos depois de sair), **LIMITER** (limitador dos boxes ligado, com a velocidade), **SPEEDING** com o maior excesso e o tempo acima do limite (limite manual em Config, para quando o jogo não informa), **DISQUALIFIED**, **BLUE** com a duração e a classe de quem vem atrás (estimativa), **YELLOW** também atrás ("-25m") com alcance à frente e atrás configurável, **TRAFFIC** ao sair dos boxes mostra em quanto tempo chega o carro que vem de trás e **LOW FUEL** com limite de voltas configurável.
+* Escolha **só os acesos** (o painel some quando nada importa) ou **todos sempre visíveis** (apagados quando inativos), o máximo de faixas acesas e quais indicadores usar.
+* Só acende com dado real: o que o jogo não informa nunca acende. A **versão** e a **conexão** agora aparecem na barra da janela principal.
+* Em layouts já salvos o painel começa do tamanho que o Status tinha: aumente a janela se quiser ver todas as faixas.
+
+**Novos módulos: Clima e Previsão do tempo**
+* **Clima:** temperatura do **ar** e da **pista**, **chuva** agora e **pista seca** (%). Opção °C/°F.
+* **Previsão do tempo** (módulo separado): agora + 4 horários, com ícone de céu, temperatura e chance de chuva.
+* Só mostram o que o simulador informa. A **previsão** depende de o simulador publicá-la; hoje nenhum dos dois a publica na memória compartilhada, então fora do DEMO o módulo diz "Sem previsão publicada pelo simulador" em vez de inventar.
+* Vêm ligados nos layouts novos (Corrida e Treino). Em layouts já salvos começam **escondidos**: ligue no menu da bandeja.
+
+**Standings:** nova opção **SOF (força do grid) no rodapé** (iRacing; ligada por padrão): calculado com a fórmula do iRacing sobre os iRatings da sua classe.
+
+**Slip angle**
+* **Telemetria:** novo canal **Slip angle** (desligado por padrão; ligue em Config, Telemetria, Canais): gráfico de -20° a +20° e o valor ao lado.
+* **Inputs:** opções **Mostrar o slip angle no gráfico** e **Mostrar o número do slip angle** (ambas desligadas por padrão).
+* É o **ângulo do corpo do carro** (para onde o nariz aponta contra para onde o carro anda), calculado pela velocidade do carro; não é o slip de cada pneu, que os jogos não informam. Positivo = o carro anda para a direita do nariz. Parado, devagar ou de ré, não mostra valor ("-").
+
+**Pneus e Car Damage**
+* **A janela acompanha as opções:** ligar uma coluna do Standings (iRating, Δ Last...) ou trocar o visual do Car Damage/Pneus **expande a janela** na mesma escala do texto, em vez de esconder as últimas colunas (como NRG).
+* **Pneus compactos:** em Config, Pneus, escolha o visual **Compacto**: grade 2x2 só com as temperaturas da **camada interna** do pneu (esquerda / centro / direita), no estilo do LMU. O módulo pode ficar bem menor. No iRacing, que não informa a camada interna, mostra a temperatura que ele informa. O padrão continua o visual completo.
+* **Car Damage em texto ou figura:** em Config, Car Damage, escolha **Figura** (carro visto de cima, agora com **símbolos de suspensão** em cada roda) ou **Texto** (Aero / Body / Susp / Tyre, com letras grandes e janela própria, mais larga e baixa). O que o jogo não informa aparece como "n/a". Suspensão: o jogo só informa roda solta; Tyre: pneu furado.
+
 ## 0.18.0
+
+![Novidades da 0.18](novidades-0.18.0.png)
 
 **Radar** (novas opções em Config, Radar; tudo ligável e desligável)
 * **Cor dos carros pela situação:** líder, mesma volta, voltas à frente, voltas atrás e carro no pit, em vez da cor da classe (o alerta de proximidade vira contorno). Opcional: o padrão continua pela classe.

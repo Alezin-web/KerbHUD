@@ -21,12 +21,15 @@ O nome vem do **kerb**, a zebra vermelha e branca na beira da pista. *(Antes cha
 
 ### ✨ Destaques
 
-- 🪟 **18 módulos, cada um na sua janela:** transparentes, sem borda, sempre no topo e click-through, então nunca atrapalham o jogo.
+- 🪟 **22 módulos, cada um na sua janela:** transparentes, sem borda, sempre no topo e click-through, então nunca atrapalham o jogo.
 - 🎛️ **Janela principal simples:** liga/desliga cada módulo, ajusta as opções e escolhe quando ele aparece, tudo num lugar só. Fechar a janela minimiza para a bandeja.
 - 📐 **Layouts:** move e redimensiona no modo de edição, salva quantos layouts quiser e troca por atalho, até no meio da corrida.
 - 👁️ **Aparece só quando deve:** *Sempre*, *Só na pista* ou *Só na garagem*, com fade ao aparecer e ao sumir.
-- 🟡 **ABS/TC e travamento no Inputs:** o painel e a linha do freio ficam dourados quando o ABS ou o TC atuam, e um ponto azul marca a roda travando. Dá para escolher o volante (estilos prontos ou a sua imagem). Os picos do acelerador ao reduzir a marcha aparecem na própria linha do acelerador.
+- 🟡 **ABS/TC e travamento no Inputs:** o painel e a linha do freio ficam dourados quando o ABS ou o TC atuam, e pontos azuis no gráfico marcam a roda travando. Dá para escolher o volante (estilos prontos ou a sua imagem). Os picos do acelerador ao reduzir a marcha aparecem na própria linha do acelerador.
 - 📊 **Delta, ritmo, pit e combustível:** delta de volta com setores e média das últimas 5 voltas, círculo de atrito, ritmo de quem está à frente e atrás, rivais, estimativa de pit e economia de combustível.
+- 🚦 **Indicadores, clima e stint:** painel de indicadores (largada, amarela com distância, azul, pit, reparo, tráfego, pouco combustível), clima e previsão, e um módulo de **Stint** com voltas, combustível, pneus e tabela das últimas voltas.
+- 🛞 **Slip angle, pneus e danos:** slip do carro na telemetria e **por roda** (LMU, barras animadas), pneus compactos com a camada interna e Car Damage em texto ou figura.
+- ⛽ **Luzes de economia (estimativa)** nos Inputs e **linha amarela nos setores sob amarela** no Track Map (LMU).
 - 🗂️ **Histórico em CSV:** cada volta e cada stint são gravados em planilha (abre direto no Excel), numa pasta por sessão.
 - 🖱️ **Barra de tarefas livre:** enquanto você usa a barra de tarefas, a bandeja ou um menu, o overlay sai da frente.
 - 🔄 **Atualização com um clique:** o programa confere o GitHub, verifica o arquivo e instala. Suas logos, bandeiras e layouts nunca são tocados.
@@ -37,14 +40,9 @@ O nome vem do **kerb**, a zebra vermelha e branca na beira da pista. *(Antes cha
 
 <img src="docs/img/tela-completa.png" alt="Todos os módulos do KerbHUD na tela (modo DEMO)" width="100%">
 
-### 🆕 Novidades da 0.18
+### 🆕 Novidades
 
-<img src="docs/img/novidades.png" alt="Novidades da versão 0.18 / What's new in 0.18" width="100%">
-
-- **Primeira abertura:** o KerbHUD já abre agrupado num canto da tela, com todos os módulos da corrida ligados e pequenos; é só arrastar e redimensionar, ou desligar o que não quiser.
-- **Spotter:** cápsula com pílula que segue o carro, em janelas juntas ou separadas, com distância e largura ajustáveis.
-- **Radar:** cor pela situação do carro, anéis de distância, fade na borda e carros girados como na pista (LMU).
-- **Histórico em CSV:** `voltas.csv` e `stints.csv` por sessão em `dados\historico`; o que o jogo não informa fica em branco. Dá para desligar em **Janela**.
+Cada versão publica a **folha de novidades** (com prints) e a lista completa no [Release](https://github.com/Alezin-web/KerbHUD/releases/latest) e no [CHANGELOG](CHANGELOG.md).
 
 ### ⬇️ Baixar e instalar
 
@@ -103,7 +101,7 @@ Vindo do **SimOverlay**? Suas configurações e pastas de dados são **copiadas*
 
 ### ⚠️ Limitações conhecidas
 
-Alguns nomes de variáveis do iRacing e parte do mapeamento de bandeiras/lados do LMU ainda precisam ser confirmados em corridas reais (marcados *VERIFICAR* no código). O radar do iRacing sabe a distância dos outros carros, mas não o lado exato ("lado estimado"). No iRacing o Track Map desenha o circuito a partir de **uma volta completa sua** (o jogo não publica a posição, então o caminho é calculado por velocidade e direção); se ele sair espelhado, use "Espelhar o traçado" nas opções do módulo. Retorno de corridas é muito bem-vindo.
+Alguns nomes de variáveis do iRacing e parte do mapeamento de bandeiras/lados do LMU ainda precisam ser confirmados em corridas reais (marcados *VERIFICAR* no código). O radar do iRacing sabe a distância dos outros carros, mas não o lado exato ("lado estimado"). No iRacing o Track Map desenha o circuito a partir de **uma volta completa sua** (o jogo não publica a posição, então o caminho é calculado por velocidade e direção); se ele sair espelhado, use "Espelhar o traçado" nas opções do módulo. O **slip por roda**, a **amarela por setor** e as **luzes de economia** são do LMU ou estimativas e ainda precisam ser conferidos em pista. A **previsão do tempo** só aparece quando o simulador a publica (hoje, só no DEMO). Retorno de corridas é muito bem-vindo.
 
 <details>
 <summary><b>🛠️ Para desenvolvedores</b></summary>
@@ -126,12 +124,15 @@ The name comes from the **kerb**, the red-and-white rumble strip at the edge of 
 
 ### ✨ Highlights
 
-- 🪟 **18 modules, each in its own window:** transparent, borderless, always on top and click-through, so they never get in the way of the game.
+- 🪟 **22 modules, each in its own window:** transparent, borderless, always on top and click-through, so they never get in the way of the game.
 - 🎛️ **Simple main window:** turn each module on/off, adjust its options and choose when it appears, all in one place. Closing it minimizes to the tray.
 - 📐 **Layouts:** move and resize in edit mode, save as many layouts as you want and switch with a hotkey, even mid-race.
 - 👁️ **Shows up only when it should:** *Always*, *On track only* or *In the garage only*, with a fade in and out.
-- 🟡 **ABS/TC and wheel lock-up in Inputs:** the panel and the brake line turn gold when ABS or TC act, and a blue dot marks a locking wheel. Pick the steering wheel (built-in styles or your own image). Throttle blips on downshifts show on the throttle line itself.
+- 🟡 **ABS/TC and wheel lock-up in Inputs:** the panel and the brake line turn gold when ABS or TC act, and blue dots on the graph mark a locking wheel. Pick the steering wheel (built-in styles or your own image). Throttle blips on downshifts show on the throttle line itself.
 - 📊 **Delta, pace, pit and fuel:** lap delta with sectors and a 5-lap average, friction circle, pace of the cars ahead and behind, rivals, pit estimate and fuel saving.
+- 🚦 **Indicators, weather and stint:** an indicators panel (start, yellow with distance, blue, pit, repairs, traffic, low fuel), weather and forecast, and a **Stint** module with laps, fuel, tyres and a table of the last laps.
+- 🛞 **Slip angle, tyres and damage:** body slip on the telemetry and **per wheel** (LMU, animated bars), compact tyres with the inner layer and Car Damage as text or figure.
+- ⛽ **Fuel-saving lights (an estimate)** in Inputs and a **yellow line on sectors under yellow** on the Track Map (LMU).
 - 🗂️ **CSV history:** every lap and every stint is written to a spreadsheet (opens straight in Excel), in one folder per session.
 - 🖱️ **Taskbar friendly:** while you use the taskbar, the tray or a menu, the overlay steps aside.
 - 🔄 **One-click updates:** the program checks GitHub, verifies the file and installs it. Your logos, flags and layouts are never touched.
@@ -142,14 +143,9 @@ The name comes from the **kerb**, the red-and-white rumble strip at the edge of 
 
 <img src="docs/img/tela-completa.png" alt="All KerbHUD modules on screen (DEMO mode)" width="100%">
 
-### 🆕 What's new in 0.18
+### 🆕 What's new
 
-<img src="docs/img/novidades.png" alt="What's new in version 0.18 / Novidades da 0.18" width="100%">
-
-- **First launch:** KerbHUD opens grouped in one corner of the screen, with all the race modules on and small; just drag and resize, or turn off what you do not want.
-- **Spotter:** capsule with a pill that follows the car, in joined or separate windows, with adjustable distance and width.
-- **Radar:** colour by the car's situation, distance rings, edge fade and cars rotated as on track (LMU).
-- **CSV history:** `voltas.csv` and `stints.csv` per session in `dados\historico`; anything the game does not provide is left blank. It can be turned off in **Window**.
+Every version publishes its **what's-new sheet** (with screenshots) and the full list in the [Release](https://github.com/Alezin-web/KerbHUD/releases/latest) and in the [CHANGELOG](CHANGELOG.en.md).
 
 ### ⬇️ Download and install
 
@@ -208,7 +204,7 @@ Coming from **SimOverlay**? Your settings and data folders are **copied** automa
 
 ### ⚠️ Known limits
 
-Some iRacing variable names and some LMU flag/side mappings still need confirmation in real races (marked *VERIFY* in the code). The iRacing radar knows the distance to other cars but not the exact side ("estimated side"). On iRacing the Track Map draws the circuit from **one full lap of yours** (the game does not publish the position, so the path is computed from speed and heading); if it comes out mirrored, use "Mirror the track outline" in the module options. Feedback from races is welcome.
+Some iRacing variable names and some LMU flag/side mappings still need confirmation in real races (marked *VERIFY* in the code). The iRacing radar knows the distance to other cars but not the exact side ("estimated side"). On iRacing the Track Map draws the circuit from **one full lap of yours** (the game does not publish the position, so the path is computed from speed and heading); if it comes out mirrored, use "Mirror the track outline" in the module options. Feedback from races is welcome. **Per-wheel slip**, **sector yellow** and the **fuel-saving lights** are LMU-only or estimates and still need checking on track. The **weather forecast** only shows when the simulator publishes it (today, only in DEMO).
 
 <details>
 <summary><b>🛠️ For developers</b></summary>

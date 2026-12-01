@@ -29,6 +29,8 @@ from ..core.model import (
     TIRE_CORNERS, TireSet, TireWheel,
     CarStatus, DriverProfile, Inputs, ProfileSource, SessionState, Sim, Snapshot,
 )
+from ..core.slip import body_slip_deg
+from ..core.weather import iracing_weather
 from ..core.deadreckon import DeadReckoner
 from ..core.flags import country_code
 from ..core.laptiming import LapRaw, LapTimer
@@ -278,6 +280,8 @@ class IRacingProvider(Provider):
             laps_total=laps_total,
             flag=None,
             flags=self._flags(g("SessionFlags")),
+            start_phase=self._start_phase(g("SessionFlags")),
+            pit_limit_kph=self._pit_limit_kph(weekend),
             in_realtime=bool(g("IsOnTrack", False)),
             elapsed_s=elapsed,
             total_s=total if total_ok else None,
@@ -296,6 +300,9 @@ class IRacingProvider(Provider):
         if any(c.tire for c in cars):
             caps.add(CAP_TIRE)
 
+        starts = self._sector_starts()
+        if starts:
+            session.sector_starts = [0.0] + starts  # o iRacing não diz qual setor está amarelo: só os limites
         fuel, damage = self._fuel(buf), self._damage(buf)
         if fuel is not None:
             caps.add(CAP_FUEL)
@@ -335,9 +342,13 @@ class IRacingProvider(Provider):
                 source=ProfileSource.LIVE,
             )
         timing = self._timing(buf, cars, player_idx, weekend, dinfo)
+        # clima: AirTemp/TrackTempCrew em °C, Precipitation 0..1, TrackWetness 1..7, Skies 0..3 (VERIFICAR no jogo); sem previsão
+        weather = iracing_weather(g("AirTemp"), g("TrackTempCrew", g("TrackTemp")), g("Precipitation"), g("TrackWetness"), g("Skies")) \
+            if "AirTemp" in self._vars else None
         return Snapshot(
             sim=Sim.IRACING, connected=True, session=session, inputs=inputs, cars=cars, timing=timing,
-            player_idx=player_idx, profile=profile, capabilities=frozenset(caps), fuel=fuel, damage=damage, tires=tires, side_traffic=side,
+            player_idx=player_idx, profile=profile, capabilities=frozenset(caps), fuel=fuel, damage=damage, tires=tires, side_traffic=side, weather=weather,
+            pit_request=(bool(g("PitSvFlags")) if "PitSvFlags" in self._vars else None),  # serviço de box planejado (VERIFICAR no jogo)
             in_garage=(bool(g("IsInGarage")) if g("IsInGarage") is not None else None),  # VERIFICAR no jogo
             driving=self._driving(g("IsOnTrack"), g("IsReplayPlaying")),
             status_text="iRacing conectado",
@@ -512,6 +523,25 @@ class IRacingProvider(Provider):
         return (math.radians(lon) * 6371000.0 * math.cos(math.radians(lat)), math.radians(lat) * 6371000.0)
 
     #: bits de SessionFlags (irsdk_Flags) -> nossa bandeira
+    #: largada (irsdk_Flags): pronto / preparar / vai
+    _START_BITS = ((0x80000000, "go"), (0x40000000, "set"), (0x20000000, "ready"))
+
+    @classmethod
+    def _start_phase(cls, raw: Optional[int]) -> Optional[str]:
+        if raw is None:
+            return None
+        return next((name for mask, name in cls._START_BITS if int(raw) & mask), None)
+
+    @staticmethod
+    def _pit_limit_kph(weekend: dict) -> Optional[float]:
+        """WeekendInfo.TrackPitSpeedLimit, texto como "60.00 kph" (VERIFICAR no jogo)."""
+        txt = str(weekend.get("TrackPitSpeedLimit") or "")
+        m = re.match(r"\s*([0-9]+(?:\.[0-9]+)?)\s*(kph|mph)", txt, re.I)
+        if not m:
+            return None
+        v = float(m.group(1)) * (1.609344 if m.group(2).lower() == "mph" else 1.0)
+        return v if 5.0 <= v <= 200.0 else None
+
     _FLAG_BITS = ((0x10, "red"), (0x10000, "black"), (0x20000, "disqualify"), (0x100000, "repair"),
                   (0x8 | 0x100, "yellow"), (0x4000 | 0x8000, "caution"), (0x20, "blue"), (0x40, "debris"),
                   (0x2, "white"), (0x1, "checkered"), (0x4, "green"))
@@ -649,4 +679,8 @@ class IRacingProvider(Provider):
             throttle_applied=max(0.0, min(1.0, float(g("Throttle", 0.0)))) if "Throttle" in self._vars else None,  # com auto-blip
             lat_g=-float(g("LatAccel", 0.0)) / G_MS2 if "LatAccel" in self._vars else None,  # iRacing: +Y = esquerda
             long_g=float(g("LongAccel", 0.0)) / G_MS2 if "LongAccel" in self._vars else None,
+            # velocidade no eixo do carro: X = frente, Y = esquerda (VERIFICAR no jogo)
+            pit_limiter=bool(int(g("EngineWarnings", 0)) & 0x10) if "EngineWarnings" in self._vars else None,  # irsdk_pitSpeedLimiter (VERIFICAR)
+            slip_deg=body_slip_deg(float(g("VelocityX", 0.0)), -float(g("VelocityY", 0.0)))
+            if "VelocityX" in self._vars and "VelocityY" in self._vars else None,
         )

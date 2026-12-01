@@ -104,6 +104,8 @@ class Inputs:
     lat_g: Optional[float] = None  # força lateral em G; positivo = o carro acelera para a DIREITA (curva à direita); None = não informa
     throttle_applied: Optional[float] = None  # acelerador que o carro recebeu (inclui auto-blip e corte do TC); None = não informa
     long_g: Optional[float] = None  # força longitudinal em G; positivo = acelerando, negativo = freando; None = não informa
+    pit_limiter: Optional[bool] = None  # limitador de velocidade dos boxes ligado (None = não informa)
+    slip_deg: Optional[float] = None  # slip angle do corpo (°); positivo = anda para a direita do nariz; None = não dá para saber (ver core/slip.py)
 
     @property
     def speed_kmh(self) -> float:
@@ -144,9 +146,11 @@ class CarState:
     license_class: Optional[str] = None  # R, D, C, B, A, P (iRacing)
     license_sr: Optional[float] = None  # Safety Rating numérico (iRacing)
     tire: Optional[str] = None  # composto normalizado: S, M, H, W, I... (None = desconhecido)
+    tire_rear: Optional[str] = None  # composto do pneu de trás, quando o jogo informa (LMU); None = não informado
     energy_pct: Optional[float] = None  # 0..100, energia virtual (LMU) quando o carro usa
     vehicle_raw: Optional[str] = None  # texto bruto do carro, usado para inferir a marca
     country: Optional[str] = None  # código ISO em minúsculas (ex.: "br", "gb-eng"); None = desconhecido
+    under_yellow: Optional[bool] = None  # carro numa zona de bandeira amarela (LMU `mUnderYellow`); None = não informa
     in_session: bool = True  # False = piloto que SAIU da sessão (lembrado pelo `Roster`, mostrado apagado)
 
 
@@ -173,6 +177,26 @@ class CarDamage:
     tow_s: Optional[float] = None  # tempo de reboque restante (iRacing)
 
 
+@dataclass
+class WeatherSlot:
+    """Uma previsão: daqui a `minutes` minutos (só quando o simulador publica; nada é inventado)."""
+    minutes: int
+    air_c: Optional[float] = None
+    rain_pct: Optional[float] = None  # 0..100
+    sky: Optional[str] = None  # clear | partly | cloudy | overcast | rain
+
+
+@dataclass
+class WeatherState:
+    """Clima agora. Cada fonte preenche só o que informa; `forecast` é None quando o simulador não publica previsão."""
+    air_c: Optional[float] = None
+    track_c: Optional[float] = None
+    rain_pct: Optional[float] = None  # chuva caindo agora (0..100)
+    wetness_pct: Optional[float] = None  # pista molhada (0 = seca, 100 = encharcada)
+    sky: Optional[str] = None  # clear | partly | cloudy | overcast | rain
+    forecast: Optional[list] = None  # lista de WeatherSlot
+
+
 TIRE_CORNERS = ("fl", "fr", "rl", "rr")  # dianteira esq., dianteira dir., traseira esq., traseira dir.
 
 
@@ -185,6 +209,8 @@ class TireWheel:
     wear_pct: Optional[float] = None  # 100 = pneu novo, desce com o uso
     temps_c: Optional[tuple[float, float, float]] = None  # temperatura esquerda/centro/direita da banda (°C), se informada
     wear_zones: Optional[tuple[float, float, float]] = None  # desgaste esquerda/centro/direita (100 = novo), se informado
+    inner_c: Optional[tuple[float, float, float]] = None  # temperatura da CAMADA INTERNA esquerda/centro/direita (°C), se informada (LMU)
+    slip_deg: Optional[float] = None  # slip angle DESTA roda (°, sinal = lado do deslize); só o LMU informa (estimado de velocidades do contato)
     flat: Optional[bool] = None
     detached: Optional[bool] = None
     stale: bool = False  # True = o simulador não está informando agora; são os últimos valores reais (ex.: do último pit)
@@ -230,7 +256,12 @@ class SessionState:
     total_s: Optional[float] = None  # duração total (sessões por tempo)
     incidents: Optional[int] = None  # incidentes do piloto local (iRacing)
     incident_limit: Optional[int] = None  # limite da sessão; None = ilimitado/desconhecido
+    sector_yellow: Optional[list] = None  # amarela por setor (lista de bool na ordem da volta); None = o simulador não informa
+    sector_starts: Optional[list] = None  # início de cada setor (0..1, o primeiro é 0.0); None = desconhecido
     flags: list[str] = field(default_factory=list)  # bandeiras mostradas AO PILOTO agora (ver FLAG_PRIORITY)
+    start_phase: Optional[str] = None  # largada: "ready" | "set" | "go" (iRacing) | "lights" (LMU, ver start_lights); None = fora da largada
+    start_lights: Optional[tuple] = None  # (luzes acesas, total) na contagem de largada (LMU)
+    pit_limit_kph: Optional[float] = None  # limite de velocidade nos boxes, quando o simulador informa (iRacing)
 
 
 @dataclass
@@ -247,6 +278,8 @@ class Snapshot:
     damage: Optional[CarDamage] = None
     contact: Optional[ContactState] = None
     tires: Optional[TireSet] = None
+    weather: Optional[WeatherState] = None  # clima (None = o simulador não informa)
+    pit_request: Optional[bool] = None  # parada nos boxes pedida/planejada (None = o simulador não informa)
     side_traffic: Optional[tuple[int, int]] = None  # (carros à esquerda, à direita) quando o simulador informa
     pose: Optional[PlayerPose] = None
     timing: Optional[Any] = None  # `core.laptiming.LapTiming` do piloto (delta, setores, melhor teórica); None = sem dado

@@ -12,12 +12,13 @@ from ..core.history import Sample, decimate_columns, get_throttle_source, get_th
 from ..core.viewmodel import (CHANNEL_SHORT, enabled_lanes, get_channels, get_history_s,
                               lane_layout, nice_ceiling, speed_unit, speed_value, steer_label)
 from ..core.i18n import tr
+from ..core.slip import SLIP_COLOR, format_slip, slip_unit
 from . import theme
 from .module_base import ModuleWindow, make_font
 from .plotting import plot_flag_runs, plot_series
 
 COLORS = {"throttle": theme.GREEN, "brake": theme.RED, "clutch": theme.BLUE,
-          "speed": theme.WHITE, "rpm": theme.YELLOW, "steering": theme.PURPLE}
+          "speed": theme.WHITE, "rpm": theme.YELLOW, "steering": theme.PURPLE, "slip": SLIP_COLOR}
 PLOT_X, PLOT_Y, GUTTER, BOTTOM = 8.0, 8.0, 84.0, 18.0
 
 
@@ -52,6 +53,7 @@ class TelemetryModule(ModuleWindow):
             "brake": ([s.brake for s in samples], 1.0, 0.0),
             "clutch": ([s.clutch for s in samples], 1.0, 0.0),
             "steering": ([s.steering for s in samples], 0.5, 0.5),  # -1..1 -> 0..1
+            "slip": ([slip_unit(s.slip_deg) for s in samples], 1.0, 0.0),  # -20°..+20° -> 0..1; sem valor = reto
         }
         for lane_id, chans, _wt in lanes:
             x, y, lw, lh = rects[lane_id]
@@ -100,7 +102,7 @@ class TelemetryModule(ModuleWindow):
             gy = y + lh * (1 - frac)
             gy = min(max(gy, y + 0.5), y + lh - 0.5)
             p.drawLine(QPointF(x, gy), QPointF(x + lw, gy))
-        if lane_id == "steering":  # linha central mais visível: volante reto
+        if lane_id in ("steering", "slip"):  # linha central mais visível: volante reto
             p.setPen(QPen(QColor(theme.GRAY), 1, Qt.DashLine))
             cy = y + lh / 2
             p.drawLine(QPointF(x, cy), QPointF(x + lw, cy))
@@ -115,6 +117,8 @@ class TelemetryModule(ModuleWindow):
                        f"{scale:.0f} {speed_unit(units)}")
         elif lane_id == "rpm":
             p.drawText(QRectF(x + 4, y + 1, 90, 12), Qt.AlignLeft | Qt.AlignVCenter, f"{scale:.0f} rpm")
+        elif lane_id == "slip":
+            p.drawText(QRectF(x + 4, y + 1, 90, 12), Qt.AlignLeft | Qt.AlignVCenter, "±20°")
         elif lane_id == "pedals":
             p.drawText(QRectF(x + 4, y + 1, 90, 12), Qt.AlignLeft | Qt.AlignVCenter, "100%")
 
@@ -145,6 +149,8 @@ class TelemetryModule(ModuleWindow):
             return f"{speed_value(s.speed_ms, units):.0f}"
         if ch == "rpm":
             return f"{s.rpm:.0f}"
+        if ch == "slip":
+            return format_slip(s.slip_deg)
         return steer_label(s.steering_deg) or f"{s.steering * 100:+.0f}%"
 
     @staticmethod

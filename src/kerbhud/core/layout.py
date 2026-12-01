@@ -13,7 +13,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-SCHEMA_VERSION = 4  # 2/3: Standings/Relative legíveis; 4: escala de texto fixa (Standings/Inputs) (`migrate_layout`)
+#: módulos criados depois de muitos layouts já salvos: nesses layouts começam escondidos (a pessoa liga no menu)
+NEW_HIDDEN = ("weather", "forecast", "stint", "slipwheels")
+SCHEMA_VERSION = 6  # 2/3: Standings/Relative legíveis; 4: escala de texto fixa (Standings/Inputs); 5/6: variação de iRating no Standings (`migrate_layout`)
 GRID = 8  # px do snap
 
 
@@ -33,14 +35,14 @@ COMPANIONS: dict[str, str] = {"spotter_right": "spotter"}
 HIDDEN_MODULES = frozenset(COMPANIONS)
 
 MODULES: dict[str, ModuleSpec] = {m.id: m for m in (
-    ModuleSpec("standings", "STANDINGS", 1122, 624, 540, 260),
+    ModuleSpec("standings", "STANDINGS", 1158, 624, 540, 260),
     ModuleSpec("relative", "RELATIVE", 650, 280, 360, 150),
     ModuleSpec("inputs", "INPUTS", 620, 112, 310, 56),
     ModuleSpec("telemetry", "TELEMETRIA", 640, 200, 280, 100),
     ModuleSpec("trackmap", "TRACK MAP", 360, 300, 160, 140),
     ModuleSpec("fuel", "COMBUSTÍVEL", 580, 330, 300, 190),
-    ModuleSpec("damage", "CAR DAMAGE", 220, 290, 130, 160),
-    ModuleSpec("tires", "PNEUS", 330, 240, 260, 190),
+    ModuleSpec("damage", "CAR DAMAGE", 220, 290, 130, 100),
+    ModuleSpec("tires", "PNEUS", 330, 240, 150, 105),
     ModuleSpec("spotter", "SPOTTER", 300, 190, 50, 60),
     ModuleSpec("spotter_right", "SPOTTER DIREITO", 54, 190, 50, 60),  # janela de apoio do SPOTTER no modo "separados"
     ModuleSpec("radar", "RADAR", 240, 240, 140, 140),
@@ -50,8 +52,12 @@ MODULES: dict[str, ModuleSpec] = {m.id: m for m in (
     ModuleSpec("pit", "ESTIMATIVA DE PIT", 360, 200, 240, 140),
     ModuleSpec("rivals", "RIVAIS", 520, 230, 340, 120),
     ModuleSpec("saver", "ECONOMIA DE COMBUSTÍVEL", 340, 200, 230, 140),
+    ModuleSpec("weather", "CLIMA", 360, 92, 240, 62),
+    ModuleSpec("forecast", "PREVISÃO DO TEMPO", 360, 110, 240, 73),
+    ModuleSpec("stint", "STINT", 340, 240, 226, 160),
+    ModuleSpec("slipwheels", "SLIP ANGLE", 300, 124, 200, 83),
     ModuleSpec("digflag", "DIGFLAG", 240, 240, 110, 110),
-    ModuleSpec("status", "STATUS", 300, 36, 150, 24),
+    ModuleSpec("status", "INDICADORES", 240, 108, 160, 72),
 )}
 
 
@@ -63,11 +69,71 @@ def design_size(module_id: str, options: dict) -> tuple[float, float]:
     if module_id == "relative":
         from .relative import relative_design_size
         return relative_design_size(options)
+    if module_id == "status":
+        from .indicators import indicators_design_size
+        return indicators_design_size(options)
+    if module_id == "stint":
+        from .stint import stint_design_size
+        return stint_design_size(options)
+    if module_id in ("weather", "forecast"):
+        from .weather import FORECAST_DESIGN, WEATHER_DESIGN
+        return FORECAST_DESIGN if module_id == "forecast" else WEATHER_DESIGN
+    if module_id == "damage":
+        from .damage import damage_design_size
+        return damage_design_size(options)
+    if module_id == "tires":
+        from .tireview import tires_design_size
+        return tires_design_size(options)
+    if module_id == "fuel":
+        from .fuel import fuel_design_size
+        return fuel_design_size(options)
     if module_id in ("spotter", "spotter_right"):
         from .spotter import spotter_design_size
         return spotter_design_size(options, companion=module_id == "spotter_right")
     spec = MODULES[module_id]
     return float(spec.design_w), float(spec.design_h)
+
+
+#: módulos cuja janela acompanha a mudança do tamanho de projeto quando uma opção (colunas, visual) é trocada
+REFIT_MODULES = ("standings", "damage", "tires", "status", "stint")
+#: escala mínima (pixels por unidade de desenho) ao trocar para um visual que precisa de letras grandes
+REFIT_MIN_SCALE = {("damage", "text"): 0.8}
+
+
+def refit_size(module_id: str, old_options: dict, new_options: dict, w: float, h: float,
+               fixed_scale_px: float = 1.0) -> Optional[tuple[float, float]]:
+    """Novo tamanho (px) da janela depois de uma opção mudar o tamanho de projeto, mantendo o tamanho do texto:
+    a janela EXPANDE (ou encolhe) em vez de cortar colunas. None = nada a fazer.
+
+    * Standings (texto de tamanho fixo): só a largura muda, na escala do texto (a altura é a pessoa quem escolhe).
+    * Demais (Car Damage, Pneus): o desenho cabe na janela, então ela segue o formato do novo desenho na mesma escala;
+      alguns visuais têm escala mínima (Car Damage em texto) para as letras não ficarem miúdas."""
+    if module_id not in REFIT_MODULES:
+        return None
+    odw, odh = design_size(module_id, old_options)
+    ndw, ndh = design_size(module_id, new_options)
+    if (odw, odh) == (ndw, ndh):
+        return None
+    if module_id in FIXED_SCALE_MODULES:
+        return (max(w + (ndw - odw) * fixed_scale_px, 1.0), h) if ndw != odw else None
+    s = min(w / odw, h / odh)
+    mode = new_options.get("view") if isinstance(new_options, dict) else None
+    s = max(s, REFIT_MIN_SCALE.get((module_id, mode), 0.0))
+    spec = MODULES[module_id]
+    return max(ndw * s, float(spec.min_w)), max(ndh * s, float(spec.min_h))
+
+
+HUG_MODULES = ("status",)  # a moldura abraça o desenho (janelas salvas com outra proporção são ajustadas ao abrir)
+
+
+def hug_size(module_id: str, options: dict, w: float, h: float) -> Optional[tuple[float, float]]:
+    """Tamanho (px) da janela com a proporção exata do desenho, na mesma escala (a moldura não sobra). None = nada a fazer."""
+    if module_id not in HUG_MODULES or w <= 0 or h <= 0:
+        return None
+    dw, dh = design_size(module_id, options)
+    s = min(w / dw, h / dh)
+    nw, nh = max(dw * s, 1.0), max(dh * s, 1.0)
+    return None if abs(nw - w) < 1.5 and abs(nh - h) < 1.5 else (nw, nh)
 
 
 #: Módulos com TAMANHO DE TEXTO FIXO: redimensionar a janela muda a área visível (mais/menos linhas e colunas,
@@ -130,8 +196,8 @@ class Layout:
         for mid in MODULES:
             r = raw.get(mid)
             default = base.modules[mid]
-            if not isinstance(r, dict):
-                mods[mid] = ModuleState(default.visible, default.rect, default.screen, default.opacity, {})
+            if not isinstance(r, dict):  # módulo novo que o layout salvo não conhece: começa escondido (não cobre o que já está lá)
+                mods[mid] = ModuleState(default.visible and mid not in NEW_HIDDEN, default.rect, default.screen, default.opacity, {})
                 continue
             rect = r.get("rect")
             try:
@@ -293,6 +359,7 @@ def migrate_layout(layout: Layout) -> bool:
     """
     if layout.version >= SCHEMA_VERSION:
         return False
+    old = layout.version
     for mid, target in LEGIBLE_WIDTH.items():
         st = layout.modules.get(mid)
         if st is None:
@@ -306,6 +373,17 @@ def migrate_layout(layout: Layout) -> bool:
         st = layout.modules.get(mid)
         if st is not None and not isinstance(st.options.get("scale"), (int, float)):
             st.options["scale"] = round(natural_scale(mid, st.rect, st.options), 9)
+    if old < 6:  # variação de iRating no Standings (ligada por padrão): a janela ganha a coluna nova, sem cortar nenhuma
+        st = layout.modules.get("standings")
+        if st is not None:
+            was_on = st.options.pop("show_ir_delta", None) is True  # 5 = só em versões de teste
+            k = st.options.get("scale")
+            if not was_on and isinstance(k, (int, float)) and k > 0:
+                from .standings import IR_DELTA_W, get_standings_options
+                fx, fy, fw, fh = st.rect
+                if get_standings_options(st.options).show_ir_delta:
+                    nfw = min(fw + IR_DELTA_W * get_standings_options(st.options).driver_factor * k, 1.0)
+                    st.rect = (min(fx, 1.0 - nfw), fy, nfw, fh)
     layout.version = SCHEMA_VERSION
     return True
 
@@ -340,7 +418,7 @@ def _layout(name: str, vis: dict[str, bool], rects: dict[str, tuple],
 # Corrida (1º uso): tudo agrupado num canto da tela (esquerda, ~43% da largura), cada módulo no seu tamanho MÍNIMO
 # (o menor que ele pode ter; tests/test_layout_presets confere), sem sobreposição.
 _R_CORRIDA = {
-    "status": (0.0042, 0.0039, 0.1042, 0.0222),
+    "status": (0.3865, 0.4780, 0.0833, 0.0667),
     "standings": (0.0042, 0.0279, 0.3125, 0.3093),
     "fuel": (0.0042, 0.3409, 0.1740, 0.1759),
     "tires": (0.1802, 0.3409, 0.1359, 0.1759),
@@ -349,6 +427,10 @@ _R_CORRIDA = {
     "rivals": (0.1938, 0.5205, 0.1771, 0.1389),
     "pit": (0.0042, 0.6677, 0.1313, 0.1296),
     "saver": (0.1375, 0.6677, 0.1240, 0.1296),
+    "weather": (0.3865, 0.3409, 0.1250, 0.0574),
+    "forecast": (0.3865, 0.4000, 0.1250, 0.0676),
+    "stint": (0.5200, 0.0279, 0.1177, 0.1481),
+    "slipwheels": (0.6500, 0.0279, 0.1042, 0.0768),
     "trackmap": (0.2635, 0.6677, 0.0875, 0.1296),
     "radar": (0.3531, 0.6677, 0.0729, 0.1296),
     "gforce": (0.0042, 0.8011, 0.0729, 0.1296),
@@ -363,31 +445,36 @@ _R_CORRIDA = {
 
 # Treino e Telemetria: espalhados pela tela, sem sobreposição.
 _R_AMPLO = {
-    "standings": (0.010, 0.07, 0.530, 0.5240), "relative": (0.010, 0.615, 0.320, 0.2451),
+    "standings": (0.010, 0.07, 0.547, 0.5240), "relative": (0.010, 0.615, 0.320, 0.2451),
     "inputs": (0.360, 0.880, 0.280, 0.090), "telemetry": (0.300, 0.62, 0.40, 0.20),
-    "trackmap": (0.800, 0.10, 0.19, 0.30), "status": (0.425, 0.005, 0.150, 0.032),
+    "trackmap": (0.800, 0.10, 0.19, 0.30), "status": (0.425, 0.005, 0.120, 0.096),
     "fuel": (0.715, 0.42, 0.275, 0.278), "damage": (0.715, 0.70, 0.12, 0.28),
     "tires": (0.835, 0.70, 0.155, 0.27), "spotter": (0.545, 0.43, 0.152, 0.17),
     "spotter_right": (0.670, 0.43, 0.027, 0.17),
     "radar": (0.67, 0.02, 0.12, 0.213), "digflag": (0.575, 0.03, 0.09, 0.16),
     "delta": (0.34, 0.62, 0.20, 0.18), "gforce": (0.55, 0.62, 0.10, 0.18), "pace": (0.34, 0.83, 0.18, 0.12),
     "rivals": (0.52, 0.80, 0.195, 0.165), "pit": (0.545, 0.24, 0.12, 0.18), "saver": (0.67, 0.24, 0.11, 0.18),
+    "weather": (0.36, 0.30, 0.18, 0.07),
+    "forecast": (0.36, 0.38, 0.18, 0.08),
+    "stint": (0.36, 0.46, 0.12, 0.15),
+    "slipwheels": (0.24, 0.46, 0.10, 0.08),
 }
 
 
 def preset_corrida() -> Layout:
     return _layout("Corrida", {"standings": True, "relative": True, "inputs": True,
                                "trackmap": True, "fuel": True, "damage": True, "tires": True, "spotter": True,
-                               "radar": True, "digflag": True, "status": True, "delta": True, "gforce": True, "pace": True, "pit": True, "saver": True, "rivals": True}, _R_CORRIDA)
+                               "radar": True, "digflag": True, "status": True, "delta": True, "gforce": True, "pace": True, "pit": True, "saver": True, "rivals": True, "weather": True, "forecast": True}, _R_CORRIDA)
 
 
 def preset_treino() -> Layout:
     r = dict(_R_AMPLO)
     r.update({"relative": (0.010, 0.10, 0.320, 0.2451), "telemetry": (0.300, 0.66, 0.40, 0.18),
               "inputs": (0.010, 0.60, 0.280, 0.090),
-              "delta": (0.36, 0.10, 0.20, 0.18), "gforce": (0.72, 0.45, 0.10, 0.18)})
+              "delta": (0.36, 0.10, 0.20, 0.18), "gforce": (0.72, 0.45, 0.10, 0.18),
+              "status": (0.72, 0.64, 0.11, 0.088)})
     return _layout("Treino", {"relative": True, "inputs": True, "telemetry": True,
-                              "trackmap": True, "tires": True, "digflag": True, "status": True, "delta": True, "gforce": True}, r)
+                              "trackmap": True, "tires": True, "digflag": True, "status": True, "delta": True, "gforce": True, "weather": True, "forecast": True}, r)
 
 
 def preset_telemetria() -> Layout:
@@ -401,7 +488,8 @@ def preset_telemetria() -> Layout:
 
 def preset_broadcast() -> Layout:
     r = dict(_R_AMPLO)
-    r.update({"standings": (0.010, 0.06, 0.530, 0.7256), "trackmap": (0.780, 0.06, 0.21, 0.34)})
+    r.update({"standings": (0.010, 0.06, 0.547, 0.7256), "trackmap": (0.780, 0.06, 0.21, 0.34),
+              "status": (0.68, 0.55, 0.11, 0.088)})
     return _layout("Broadcast", {"standings": True, "trackmap": True, "digflag": True, "status": True}, r,
                    options={"standings": {"top_rows": 5, "around_rows": 9, "other_top": 2, "other_around": 2}})
 

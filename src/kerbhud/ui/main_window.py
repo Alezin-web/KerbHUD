@@ -366,8 +366,10 @@ class MainWindow(QMainWindow):
         self._unit_actions[m.ctx.units].setChecked(True)
         logos = m.ctx.logos
         self.act_wordmark.setChecked(bool(logos is not None and logos.wordmark))
+        snap = getattr(m, "_last_snap", None)
+        conn = (tr("Conectado") + (" (DEMO)" if snap.is_demo else "")) if snap is not None and snap.connected else tr("Aguardando simulador")
         self.status.setText(f"KerbHUD {__version__}   |   {tr('Layout')}: {m.layout.name}   |   "
-                            f"{tr('Simulador')}: {tr(SIMULATOR_LABELS.get(sim, sim))}")
+                            f"{tr('Simulador')}: {tr(SIMULATOR_LABELS.get(sim, sim))}   |   {conn}")
         self.modules_panel.refresh()
 
     def _tick(self) -> None:

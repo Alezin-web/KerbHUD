@@ -4,11 +4,12 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-CHANNELS = ("throttle", "brake", "clutch", "speed", "rpm", "steering")
+CHANNELS = ("throttle", "brake", "clutch", "speed", "rpm", "steering", "slip")
+DEFAULT_OFF_CHANNELS = ("slip",)  # canal novo: desligado até a pessoa ligar
 CHANNEL_LABELS = {"throttle": "Acelerador", "brake": "Freio", "clutch": "Embreagem",
-                  "speed": "Velocidade", "rpm": "RPM", "steering": "Direção"}
+                  "speed": "Velocidade", "rpm": "RPM", "steering": "Direção", "slip": "Slip angle (ângulo do carro)"}
 CHANNEL_SHORT = {"throttle": "THR", "brake": "BRK", "clutch": "CLT",
-                 "speed": "SPD", "rpm": "RPM", "steering": "STR"}
+                 "speed": "SPD", "rpm": "RPM", "steering": "STR", "slip": "SLP"}
 
 # (id da faixa, canais que ela contém, peso de altura)
 LANES = (
@@ -16,6 +17,7 @@ LANES = (
     ("speed", ("speed",), 1.0),
     ("rpm", ("rpm",), 1.0),
     ("steering", ("steering",), 1.0),
+    ("slip", ("slip",), 1.0),
 )
 HISTORY_CHOICES = (5, 10, 20, 30, 60)
 TRACE_CHOICES = (3, 6, 10, 20)  # histórico do gráfico embutido no Inputs
@@ -33,7 +35,7 @@ def get_channels(options: dict) -> dict[str, bool]:
     """Canais ligados/desligados do módulo de telemetria (padrão: todos ligados)."""
     raw = options.get("channels") if isinstance(options, dict) else None
     raw = raw if isinstance(raw, dict) else {}
-    return {c: (raw[c] if isinstance(raw.get(c), bool) else True) for c in CHANNELS}
+    return {c: (raw[c] if isinstance(raw.get(c), bool) else c not in DEFAULT_OFF_CHANNELS) for c in CHANNELS}
 
 
 def get_history_s(options: dict) -> float:

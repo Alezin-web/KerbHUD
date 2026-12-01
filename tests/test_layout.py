@@ -17,6 +17,9 @@ FHD = ScreenInfo("DP-1", 0, 0, 1920, 1080)
 SIDE = ScreenInfo("DP-2", 1920, 0, 2560, 1440)
 
 
+_IR_W = 36.0  # coluna de iRating que a migração soma à largura do Standings
+
+
 class TestGeometry(unittest.TestCase):
     def test_roundtrip_fraction_pixels(self):
         st = ModuleState(rect=(0.25, 0.5, 0.2, 0.1), screen="DP-1")
@@ -191,14 +194,14 @@ class TestLayoutMigration(unittest.TestCase):
     def aspect_ok(self, lay, mid):
         dw, dh = design_size(mid, lay.modules[mid].options)
         fx, fy, fw, fh = lay.modules[mid].rect
-        return abs((fw * 1920) / (fh * 1080) / (dw / dh) - 1.0) < 0.01
+        return abs((fw * 1920) / (fh * 1080) / (dw / dh) - 1.0) < (0.05 if mid == "standings" else 0.01)  # Standings: a coluna de iRating alarga só a largura
 
     def test_small_windows_grow_to_the_legible_size_keeping_position(self):
         lay = self.old_layout(standings=(0.050, 0.100, 0.340, 0.402))
         self.assertTrue(migrate_layout(lay))
         fx, fy, fw, fh = lay.modules["standings"].rect
         self.assertEqual((fx, fy), (0.050, 0.100))  # canto superior esquerdo preservado
-        self.assertAlmostEqual(fw, LEGIBLE_WIDTH["standings"])
+        self.assertAlmostEqual(fw - _IR_W * lay.modules["standings"].options["scale"], LEGIBLE_WIDTH["standings"])
         self.assertTrue(self.aspect_ok(lay, "standings"))
         self.assertTrue(self.aspect_ok(lay, "relative"))
         self.assertGreaterEqual(lay.modules["relative"].rect[2], LEGIBLE_WIDTH["relative"])
@@ -208,7 +211,7 @@ class TestLayoutMigration(unittest.TestCase):
         lay = self.old_layout(standings=(0.01, 0.01, 0.60, 0.8))
         before_inputs = lay.modules["inputs"].rect
         migrate_layout(lay)
-        self.assertAlmostEqual(lay.modules["standings"].rect[2], 0.60)  # não encolhe
+        self.assertGreaterEqual(lay.modules["standings"].rect[2], 0.60)  # não encolhe (só ganha a coluna de iRating)
         self.assertEqual(lay.modules["inputs"].rect, before_inputs)
 
     def test_stays_inside_the_screen(self):
@@ -240,7 +243,7 @@ class TestLayoutMigration(unittest.TestCase):
         lay = self.old_layout(standings=(0.01, 0.07, 0.46, 0.5197), relative=(0.01, 0.62, 0.30, 0.2575))
         lay.version = 2
         self.assertTrue(migrate_layout(lay))
-        self.assertAlmostEqual(lay.modules["standings"].rect[2], LEGIBLE_WIDTH["standings"])
+        self.assertAlmostEqual(lay.modules["standings"].rect[2] - _IR_W * lay.modules["standings"].options["scale"], LEGIBLE_WIDTH["standings"])
         self.assertAlmostEqual(lay.modules["relative"].rect[2], LEGIBLE_WIDTH["relative"])
         self.assertTrue(self.aspect_ok(lay, "standings"))
         self.assertEqual(lay.version, SCHEMA_VERSION)
@@ -260,7 +263,7 @@ class TestLayoutMigration(unittest.TestCase):
             old_fit = min(fw * 1920 / dw, fh * 1080 / dh)
             self.assertAlmostEqual(st.options["scale"] * 1920, old_fit, places=5, msg=mid)
         self.assertEqual(lay.version, SCHEMA_VERSION)
-        self.assertEqual(SCHEMA_VERSION, 4)
+        self.assertEqual(SCHEMA_VERSION, 6)
 
     def test_existing_scale_is_never_overwritten_and_other_modules_get_none(self):
         lay = self.old_layout()
@@ -310,7 +313,7 @@ class TestLayoutMigration(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text())["version"], 1)
             lay = store.load("Corrida")
             self.assertEqual(lay.version, SCHEMA_VERSION)
-            self.assertAlmostEqual(lay.modules["standings"].rect[2], LEGIBLE_WIDTH["standings"])
+            self.assertAlmostEqual(lay.modules["standings"].rect[2] - _IR_W * lay.modules["standings"].options["scale"], LEGIBLE_WIDTH["standings"])
             self.assertEqual(json.loads(path.read_text())["version"], SCHEMA_VERSION)  # gravado migrado
             self.assertEqual(store.load("Corrida").to_dict(), lay.to_dict())  # segunda leitura não muda nada
 

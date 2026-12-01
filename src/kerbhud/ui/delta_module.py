@@ -10,7 +10,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
 
 from ..core.i18n import tr
-from ..core.laptiming import AVG_LAPS, format_delta, format_lap, sector_state
+from ..core.laptiming import AVG_LAPS, format_delta, format_lap, sector_gaps, sector_state
 from . import theme
 from .module_base import ModuleWindow, make_font
 
@@ -86,7 +86,8 @@ class DeltaModule(ModuleWindow):
         y += 46
         # --- setores + teórica ---
         if opts.get("show_sectors", True) is not False:
-            self._sectors(p, 10, y, w - 20, t, opts.get("show_theoretical", True) is not False)
+            self._sectors(p, 10, y, w - 20, t, opts.get("show_theoretical", True) is not False,
+                          opts.get("show_sector_gap", False) is True)
 
     @staticmethod
     def _bar(p: QPainter, x: float, y: float, bw: float, bh: float, d, rng: float) -> None:
@@ -103,13 +104,14 @@ class DeltaModule(ModuleWindow):
         p.drawRect(QRectF(mid - 1, y - 2, 2, bh + 4))
 
     @staticmethod
-    def _sectors(p: QPainter, x: float, y: float, sw: float, t, show_theo: bool) -> None:
+    def _sectors(p: QPainter, x: float, y: float, sw: float, t, show_theo: bool, show_gap: bool = False) -> None:
         n = max(len(t.best_sectors), len(t.last_sectors), len(t.sectors) + (1 if t.sector is not None else 0), 0)
         if n == 0:
             p.setPen(QColor(theme.GRAY))
             p.setFont(make_font(12, True))
             p.drawText(QRectF(x, y, sw, 22), Qt.AlignCenter, tr("Setores: faça uma volta completa"))
             return
+        gaps = sector_gaps(t.last_sectors, t.best_sectors) if show_gap else []
         theo_w = 110.0 if show_theo else 0.0
         cw = (sw - theo_w) / n
         for i in range(n):
@@ -126,7 +128,13 @@ class DeltaModule(ModuleWindow):
                 p.drawRect(QRectF(cx + 2, y, cw - 4, 3))
             p.setPen(QColor(theme.GRAY))
             p.setFont(make_font(10, True))
-            p.drawText(QRectF(cx + 2, y + 3, cw - 4, 12), Qt.AlignCenter, f"S{i + 1}")
+            gap = gaps[i] if (not done and i < len(gaps)) else None
+            if gap is None:
+                p.drawText(QRectF(cx + 2, y + 3, cw - 4, 12), Qt.AlignCenter, f"S{i + 1}")
+            else:  # última volta contra o melhor setor: "S1  +0.12" (0.00 = foi o seu melhor)
+                p.drawText(QRectF(cx + 4, y + 3, cw / 2 - 4, 12), Qt.AlignLeft | Qt.AlignVCenter, f"S{i + 1}")
+                p.setPen(QColor(theme.RED if gap > 0.0005 else theme.GREEN))
+                p.drawText(QRectF(cx + cw / 2 - 2, y + 3, cw / 2 - 4, 12), Qt.AlignRight | Qt.AlignVCenter, f"{gap:+.2f}" if gap > 0.0005 else "0.00")
             p.setPen(QColor(_SECTOR_COLOR[state] if done else theme.GRAY))
             p.setFont(make_font(16, True))
             p.drawText(QRectF(cx + 2, y + 15, cw - 4, 20), Qt.AlignCenter, format_lap(val))

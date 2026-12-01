@@ -63,6 +63,10 @@ class TireCell:
     low_wear: Optional[int] = None  # índice da zona mais gasta, se estiver abaixo de LOW_WEAR_PCT
     zoned: bool = False  # True = o simulador informa o desgaste por zona (iRacing); False = um valor só por roda (LMU)
     worst_wear: Optional[float] = None  # o menor desgaste entre as zonas (100 = novo)
+    inner: tuple = (None, None, None)  # camada INTERNA esquerda/centro/direita (°C); sem dado, repete as temperaturas da banda
+    inner_colors: tuple = ("#3a3a44",) * 3
+    has_inner: bool = False  # True = o simulador informa a camada interna (LMU)
+    inner_c: Optional[float] = None  # média da camada interna (ou da banda, sem dado interno)
 
 
 @dataclass
@@ -112,6 +116,9 @@ def tire_view(snap: Optional[Snapshot]) -> TireView:
             continue
         temps = tuple(w.temps_c) if w.temps_c else (w.temp_c,) * 3
         wears = tuple(w.wear_zones) if w.wear_zones else (w.wear_pct,) * 3
+        inn = tuple(w.inner_c) if w.inner_c else temps  # sem camada interna (iRacing): a temperatura que o jogo informa
+        vals = [t for t in inn if t is not None]
+        inn_avg = sum(vals) / len(vals) if vals else None
         known = [(v, i) for i, v in enumerate(wears) if v is not None]
         low = None
         if known:
@@ -120,7 +127,23 @@ def tire_view(snap: Optional[Snapshot]) -> TireView:
         cells[corner] = TireCell(corner, w.temp_c, temp_state(w), w.pressure_kpa, w.wear_pct, wear_state(w.wear_pct),
                                  bool(w.flat), bool(w.detached), temps,
                                  tuple(temp_color(t, w.optimal_c) for t in temps), wears, low,
-                                 bool(w.wear_zones), min((v for v, _i in known), default=None))
+                                 bool(w.wear_zones), min((v for v, _i in known), default=None),
+                                 inn, tuple(temp_color(t, w.optimal_c) for t in inn), w.inner_c is not None, inn_avg)
     me = snap.player()
     lap = me.laps_completed + 1 if me is not None and me.laps_completed is not None else None
     return TireView(True, cells, ts.compound, lap, stale=any(w.stale for w in ts.wheels.values()))
+
+
+#: tamanho de projeto do módulo: completo (carro + 4 pneus) ou compacto (grade 2x2 só com as temperaturas)
+TIRE_VIEWS = ("full", "compact")
+COMPACT_DESIGN = (230.0, 150.0)
+FULL_DESIGN = (330.0, 240.0)
+
+
+def get_tire_view_mode(options: dict) -> str:
+    v = str(options.get("view", "full")).lower() if isinstance(options, dict) else "full"
+    return v if v in TIRE_VIEWS else "full"
+
+
+def tires_design_size(options: dict) -> tuple[float, float]:
+    return COMPACT_DESIGN if get_tire_view_mode(options) == "compact" else FULL_DESIGN

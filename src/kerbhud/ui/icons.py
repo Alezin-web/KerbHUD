@@ -183,15 +183,16 @@ def battery(p: QPainter, x: float, y: float, pct: float) -> None:
         p.drawRect(QRectF(x + 2 + k * seg, y + 2, seg - 1.5, h - 4))
 
 
-def tire(p: QPainter, cx: float, cy: float, letter: str) -> None:
-    """Pneu: anel na cor do composto e a letra dentro."""
+def tire(p: QPainter, cx: float, cy: float, letter: str, r: float = 10.5) -> None:
+    """Pneu: anel na cor do composto e a letra dentro (`r` menor para mostrar dois pneus lado a lado)."""
+    k = r / 10.5
     color = compound_color(letter)
     p.setBrush(QColor(theme.BG))
-    p.setPen(QPen(QColor(color), 3.2))
-    p.drawEllipse(QPointF(cx, cy), 10.5, 10.5)
+    p.setPen(QPen(QColor(color), 3.2 * k))
+    p.drawEllipse(QPointF(cx, cy), r, r)
     p.setPen(QColor(color))
-    p.setFont(make_font(12, True))
-    p.drawText(QRectF(cx - 10, cy - 10, 20, 20), Qt.AlignCenter, letter[:1])
+    p.setFont(make_font(max(8, round(12 * k)), True))
+    p.drawText(QRectF(cx - r, cy - r, 2 * r, 2 * r), Qt.AlignCenter, letter[:1])
 
 
 TIRE_STYLES = ("ring", "classic")
@@ -202,17 +203,16 @@ def get_tire_style(options: dict) -> str:
     return v if v in TIRE_STYLES else "ring"
 
 
-def tire_ring(p: QPainter, cx: float, cy: float, letter: str) -> None:
+def tire_ring(p: QPainter, cx: float, cy: float, letter: str, r: float = 10.0) -> None:
     """Pneu: anel FINO na cor do composto, centro preto e SEM letra (a cor já diz o composto)."""
     color = compound_color(letter)
-    r = 10.0
     p.setPen(Qt.NoPen)
     p.setBrush(QColor("#000000"))
     p.drawEllipse(QPointF(cx, cy), r + 1.0, r + 1.0)  # contorno escuro fino: o anel continua visível sobre o dourado
     p.setBrush(QColor(color))
     p.drawEllipse(QPointF(cx, cy), r, r)
     p.setBrush(QColor("#000000"))
-    p.drawEllipse(QPointF(cx, cy), r - 2.2, r - 2.2)
+    p.drawEllipse(QPointF(cx, cy), r - 2.2 * (r / 10.0), r - 2.2 * (r / 10.0))
 
 
 class LogoCache:

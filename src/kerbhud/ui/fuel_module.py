@@ -9,7 +9,8 @@ from __future__ import annotations
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
 
-from ..core.fuel import FuelTracker, Meter, get_reserve
+from ..core.fuel import (FUEL_COL_W, FUEL_LABEL_W, FUEL_ROW_H, FuelTracker, Meter, fuel_left_width, fuel_row_usage,
+                         get_fuel_layout, get_reserve)
 from ..core.i18n import tr
 from . import theme
 from .module_base import ModuleWindow, make_font
@@ -51,10 +52,13 @@ class FuelModule(ModuleWindow):
                        view.message if view else "SEM DADOS")
             return
         main = view.fuel if view.fuel is not None else view.energy
-        left_w = w * SPLIT
+        lay = get_fuel_layout(self.options)
+        left_w = fuel_left_width(lay)
         y = self._bar(p, 12, HEADER_H + 6, left_w - 20, main)
-        self._table(p, 12, y + 4, left_w - 20, main)
-        self._history(p, left_w, HEADER_H + 4, w - left_w - 10, main)
+        self._table(p, 12, y + 4, left_w - 20, main, lay)
+        if lay.history:
+            fits = int((h - 44 - (HEADER_H + 4 + 38)) / ROW_H)
+            self._history(p, left_w, HEADER_H + 4, w - left_w - 10, main, max(1, min(5, fits)))
         if view.fuel is not None and view.energy is not None:
             self._energy_line(p, w, h, view.energy)
         elif view.laps_to_go is not None:
@@ -84,35 +88,36 @@ class FuelModule(ModuleWindow):
         return y + 68
 
     @staticmethod
-    def _table(p: QPainter, x: float, y: float, tw: float, m: Meter) -> None:
-        cols = ("USO", "VOLTAS", "ABAST.", "FIM")
-        label_w = 62.0
-        cw = (tw - label_w) / len(cols)
+    def _table(p: QPainter, x: float, y: float, tw: float, m: Meter, lay) -> None:
+        names = {"use": "USO", "laps": "VOLTAS", "add": "ABAST.", "finish": "FIM"}
+        row_names = {"avg": tr("MÉD"), "max": tr("MÁX"), "min": tr("MÍN"), "last": tr("ÚLT"), "need": tr("ALVO")}
+        label_w = FUEL_LABEL_W
+        cw = (tw - label_w) / len(lay.cols)
         p.setPen(QColor(theme.GRAY))
         p.setFont(make_font(17, True))
-        for i, c in enumerate(cols):
-            p.drawText(QRectF(x + label_w + i * cw, y, cw, 26), Qt.AlignCenter, c)
+        for i, c in enumerate(lay.cols):
+            p.drawText(QRectF(x + label_w + i * cw, y, cw, 26), Qt.AlignCenter, tr(names[c]))
         y += 30
-        rows = ((tr("MÉD"), m.per_lap), (tr("MÁX"), m.max_per_lap), (tr("MÍN"), m.min_per_lap))
-        for n, (label, usage) in enumerate(rows):
+        for n, key in enumerate(lay.rows):
+            usage = fuel_row_usage(m, key)
             if n == 0:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(theme.PANEL_ALT))
                 p.drawRect(QRectF(x - 4, y, tw + 8, ROW_H))
             laps, add, finish = m.scenario(usage)
-            vals = (_num(usage), _num(laps), _num(add), _num(finish))
+            allv = {"use": _num(usage), "laps": _num(laps), "add": _num(add), "finish": _num(finish)}
             p.setPen(QColor(theme.GRAY))
             p.setFont(make_font(18, True))
-            p.drawText(QRectF(x, y, label_w, ROW_H), Qt.AlignVCenter | Qt.AlignLeft, label)
-            for i, v in enumerate(vals):
-                is_add = i == 2 and add is not None and add > 0
+            p.drawText(QRectF(x, y, label_w, ROW_H), Qt.AlignVCenter | Qt.AlignLeft, row_names[key])
+            for i, c in enumerate(lay.cols):
+                is_add = c == "add" and add is not None and add > 0
                 p.setPen(QColor(_STATE_COLOR[m.state] if is_add else theme.WHITE))
                 p.setFont(make_font(27, True))
-                p.drawText(QRectF(x + label_w + i * cw, y, cw, ROW_H), Qt.AlignCenter, v)
+                p.drawText(QRectF(x + label_w + i * cw, y, cw, ROW_H), Qt.AlignCenter, allv[c])
             y += ROW_H
 
     @staticmethod
-    def _history(p: QPainter, x: float, y: float, hw: float, m: Meter) -> None:
+    def _history(p: QPainter, x: float, y: float, hw: float, m: Meter, rows: int = 5) -> None:
         cw = hw / 3
         p.setPen(QColor(theme.GRAY))
         p.setFont(make_font(17, True))
@@ -123,7 +128,7 @@ class FuelModule(ModuleWindow):
             p.setFont(make_font(17, True))
             p.drawText(QRectF(x, y, hw, 100), Qt.AlignTop | Qt.AlignHCenter | Qt.TextWordWrap, "medindo...\numa volta completa")
             return
-        for lap, used, diff in m.history[:5]:
+        for lap, used, diff in m.history[:rows]:
             p.setPen(QColor(theme.WHITE))
             p.setFont(make_font(25, True))
             p.drawText(QRectF(x, y, cw, ROW_H), Qt.AlignCenter, "-" if lap is None else str(lap))

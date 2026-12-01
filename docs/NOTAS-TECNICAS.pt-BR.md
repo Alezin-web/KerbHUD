@@ -15,6 +15,20 @@ Overlay de Sim Racing para **iRacing** e **Le Mans Ultimate**.
 * **Etapa 2:** janelas de overlay (sem borda, transparentes, sempre no
   topo, click-through), modo de edição, layouts, atalhos globais e ícone de bandeja.
 
+## DEMO na 0.19.0: onde ver cada novidade
+
+| Novidade | Cenário do DEMO (bandeja → DEMO: cenário) | Como ver |
+|---|---|---|
+| Indicadores (largada, amarela, azul, pit, reparo, tráfego, combustível) | `corrida`, `lmu`, `box` | Nos primeiros 5 s há largada; a amarela entra aos 12–18 s e a azul aos 20–24 s |
+| Clima e Previsão | qualquer um | O clima e a previsão variam em ciclo |
+| Standings: iRating ▲/▼, SOF, Δ Last, pneus em letras | `corrida`, `lmu` | Ligados por padrão (SOF só no estilo iRacing) |
+| Pneus compactos e Car Damage em texto | `lmu`, `box` | Config do módulo: visual Compacto / Texto |
+| Slip angle (telemetria e Inputs) | `corrida` | Ligue o canal em Telemetria ou as opções nos Inputs |
+| Slip angle por roda (módulo SLIP ANGLE) | `lmu` | Só o estilo LMU informa; no iRacing o módulo avisa que não há dado |
+| Track Map com amarela por setor | `lmu` | Um setor fica amarelo entre 12 e 18 s |
+| Luzes de economia (Inputs) | `corrida` | Ligue em Inputs; depois de uma volta limpa as luzes aparecem (1 a 3 min) |
+| Stint | `corrida`, `box` | Ligue o módulo no menu; a volta de box aparece como PIT |
+
 ## Modo DEMO (0.7.0): roteiro com todas as novidades
 
 O DEMO agora é um **roteiro** de etapas (tudo sintético, com selo DEMO). Por padrão roda em ciclo (`tour`):

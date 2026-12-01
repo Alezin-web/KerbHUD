@@ -18,11 +18,11 @@ from ..core import badges
 from ..core.animation import RowAnim, SlotAnimator, ease_out_cubic
 from ..core.classes import license_color, text_on
 from ..core.gridtracker import StartGridTracker
-from ..core.standings import (FOOTER_H, INFO_BADGE_R, INFO_FONT_PX, INFO_HELMET_PX, INFO_LABEL_PX, NAME_FONT_PX, NRG_ICON_X, NRG_TEXT_X, NUM2_FONT_PX, NUM_FONT_PX, PAD_BOTTOM,
+from ..core.standings import (FOOTER_H, IR_DELTA_W, WIDTHS, INFO_BADGE_R, INFO_FONT_PX, INFO_HELMET_PX, INFO_LABEL_PX, NAME_FONT_PX, NRG_ICON_X, NRG_TEXT_X, NUM2_FONT_PX, NUM_FONT_PX, PAD_BOTTOM,
                               ROW_H, TITLE_FONT_PX, TITLE_ROW_H, TITLE_ROW_Y, TOP_H,
                               ColumnSpec,
                               HeaderLine, StandingsOptions, StandingsRow, StandingsView, build_standings,
-                              columns_width, fit_columns, fit_rows, get_standings_options, select_lines_by_counts, NrgTracker)
+                              columns_width, fit_columns, fit_rows, get_standings_options, select_lines_by_counts, NrgTracker, LapGainTracker)
 from ..core.i18n import tr
 from . import icons, theme
 from .module_base import ModuleWindow, fit_font, make_font
@@ -30,7 +30,7 @@ from .module_base import ModuleWindow, fit_font, make_font
 _ALIGN = {"left": Qt.AlignLeft | Qt.AlignVCenter, "right": Qt.AlignRight | Qt.AlignVCenter,
           "center": Qt.AlignCenter}
 _TITLES = {"delta": "", "tire": "Tire", "laps": "Laps", "int": "Int", "gap": "Gap", "best": "Fastest",
-           "last": "Last", "nrg": "NRG"}
+           "last": "Last", "lastdiff": "Δ Last", "nrg": "NRG"}
 _DIM = {"none": 1.0, "other_class": 0.66, "pit": 0.78, "out": 0.40}
 _TAG_BG = {"PIT": theme.YELLOW, "OUT": "#5a5a63", "GAR": "#5a5a63", "DSQ": theme.RED, "FIN": theme.WHITE}
 LOGO_SIZE = 30.0  # logos das marcas: bem visíveis dentro da linha de 30
@@ -67,6 +67,7 @@ class StandingsModule(ModuleWindow):
         self._prep: Optional[_Prep] = None
         self._prep_snap = None
         self._prep_key = None
+        self._gain = LapGainTracker()  # ganho/perda da última volta de cada carro
         self._nrg = NrgTracker()  # a coluna NRG existe se alguma categoria da sessão tem energia virtual
         self._had_content = False
         self._fade_t0: Optional[float] = None
@@ -84,9 +85,10 @@ class StandingsModule(ModuleWindow):
             self._grid.reset()
             self._anim.reset()
             self._nrg.reset()
+            self._gain.reset()
             prep = _Prep(opts, cols, message="SEM DADOS")
         else:
-            view = build_standings(snap, opts, self._grid.update(snap), self.ctx.flag_resolver)
+            view = build_standings(snap, opts, self._grid.update(snap), self.ctx.flag_resolver, self._gain.update(snap))
             if view.hidden:
                 self._anim.reset()
                 prep = _Prep(opts, cols, view, message=tr("Aparece quando alguém fizer um tempo de volta"), hidden=True)
@@ -195,9 +197,15 @@ class StandingsModule(ModuleWindow):
     def _info_row(self, p: QPainter, bar, draw: bool) -> float:
         """Itens da linha de cima da barra (tempo, incidentes, volta, pilotos), da esquerda para a direita conforme a
         largura real de cada texto. Com `draw=False` só mede e devolve onde a linha termina (em unidades de projeto)."""
-        if draw:
-            icons.session_badge(p, 14 + INFO_BADGE_R, 13, INFO_BADGE_R, bar.letter)
-        x = self._text(p, 14 + 2 * INFO_BADGE_R + 8, bar.time_text or bar.name, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
+        style = get_standings_options(self.options).session_style
+        x0 = 14.0
+        if style in ("icon", "both"):
+            if draw:
+                icons.session_badge(p, 14 + INFO_BADGE_R, 13, INFO_BADGE_R, bar.letter)
+            x0 = 14 + 2 * INFO_BADGE_R + 8
+        if style in ("name", "both") and bar.name and bar.time_text:  # nome da sessão (RACE, QUALIFY, PRACTICE) antes do tempo
+            x0 = self._text(p, x0, bar.name, INFO_FONT_PX, theme.GRAY, draw=draw) + 10
+        x = self._text(p, x0, bar.time_text or bar.name, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
         if bar.incidents_text:  # X tomados / limite: ícone colado ao número, número em branco
             if draw:
                 icons.x_icon(p, x + 7, 13, 12, theme.RED)
@@ -335,8 +343,21 @@ class StandingsModule(ModuleWindow):
                 icons.pill(p, QRectF(c.x + 2, y + 4, 26, ROW_H - 8), license_color(row.license_class),
                            row.license_class, px=17, radius=3)
             if row.irating_text:
-                icons.pill(p, QRectF(c.x + 33, y + 4, 66, ROW_H - 8), "#f4f4f5", row.irating_text,
-                           fg="#111111", px=16, radius=3)
+                show_d = row.ir_delta is not None and c.w >= WIDTHS["license"] + IR_DELTA_W - 0.5  # coluna alargada = opção ligada
+                icons.pill(p, QRectF(c.x + 33, y + 4, 66 + (IR_DELTA_W if show_d else 0), ROW_H - 8), "#f4f4f5",
+                           "" if show_d else row.irating_text, fg="#111111", px=16, radius=3)
+                if show_d:
+                    p.setPen(QColor("#111111"))
+                    p.setFont(make_font(16, True))
+                    p.drawText(QRectF(c.x + 39, y + 4, 56, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter, row.irating_text)
+                if show_d:  # variação projetada (estimativa), como no Relative
+                    good = row.ir_delta >= 0
+                    col = "#14a24d" if good else "#d63a3f"
+                    icons.triangle(p, c.x + 33 + 66 - 2, cy, good, col, 5.0)
+                    p.setPen(QColor(col))
+                    p.setFont(make_font(14, True))
+                    p.drawText(QRectF(c.x + 33 + 66 + 5, y + 4, IR_DELTA_W - 6, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter,
+                               str(abs(row.ir_delta)))
         elif key == "brand":
             logos = self.ctx.logos
             if row.brand is not None:  # logo REAL da marca (nada é desenhado se o arquivo não existir)
@@ -347,11 +368,20 @@ class StandingsModule(ModuleWindow):
             if row.pos_change is not None:
                 icons.pos_change(p, rect, row.pos_change)
         elif key == "tire":
-            if row.tire:
-                if icons.get_tire_style(self.options) == "classic":
-                    icons.tire(p, c.x + c.w / 2, cy, row.tire)
+            if row.tire and row.tire_letters:  # estilo de letras: MMMM, cada letra na cor do composto
+                px = 15
+                p.setFont(make_font(px, True))
+                step = (c.w - 6) / 4
+                for k, ch in enumerate(row.tire_letters):
+                    p.setPen(QColor(icons.compound_color(ch)))
+                    p.drawText(QRectF(c.x + 3 + k * step, y, step, ROW_H), Qt.AlignCenter, ch)
+            elif row.tire:
+                draw = icons.tire if icons.get_tire_style(self.options) == "classic" else icons.tire_ring
+                if row.tire_rear:  # LMU: composto da frente e o de trás são diferentes -> dois pneus menores lado a lado
+                    draw(p, c.x + c.w / 2 - 8.5, cy, row.tire, 7.5)
+                    draw(p, c.x + c.w / 2 + 8.5, cy, row.tire_rear, 7.5)
                 else:
-                    icons.tire_ring(p, c.x + c.w / 2, cy, row.tire)
+                    draw(p, c.x + c.w / 2, cy, row.tire)
         elif key == "laps":
             p.setPen(white)
             p.setFont(fit_font(p, row.laps_text, NUM2_FONT_PX, c.w - 8, True))  # encolhe só se não couber
@@ -363,6 +393,16 @@ class StandingsModule(ModuleWindow):
                 pct = f"{row.energy_pct:.0f}%"
                 p.setFont(fit_font(p, pct, NUM2_FONT_PX, c.w - NRG_TEXT_X - 4, True))
                 p.drawText(QRectF(c.x + NRG_TEXT_X, y, c.w - NRG_TEXT_X, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, pct)
+        elif key == "lastdiff":
+            g = row.last_gain
+            if g is None:
+                p.setPen(gray)
+                text = "—"
+            else:  # verde = bateu a própria melhor volta, vermelho = ficou atrás dela
+                p.setPen(QColor(theme.GREEN if g < -0.0005 else theme.RED if g > 0.0005 else theme.GRAY))
+                text = f"{g:+.3f}" if abs(g) >= 0.0005 else "0.000"
+            p.setFont(fit_font(p, text, NUM2_FONT_PX, c.w - 8, True))
+            p.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
         else:  # int, gap, best, last
             text = {"int": row.int_text, "gap": row.gap_text, "best": row.best_text, "last": row.last_text}[key]
             if key == "best" and row.best_flag == "class" and text != "—":

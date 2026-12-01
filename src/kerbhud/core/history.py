@@ -57,6 +57,7 @@ class Sample:
     tc_on: bool = False
     lock: bool = False
     throttle_applied: Optional[float] = None
+    slip_deg: Optional[float] = None
 
 
 class TelemetryHistory:
@@ -78,7 +79,7 @@ class TelemetryHistory:
             t = time.monotonic() if now is None else now
             self._buf.append(Sample(t, i.throttle, i.brake, i.clutch, i.speed_ms, i.rpm,
                                     i.steering, i.rpm_max, i.steering_deg, i.gear,
-                                    i.abs_active is True, i.tc_active is True, i.lockup is True, i.throttle_applied))
+                                    i.abs_active is True, i.tc_active is True, i.lockup is True, i.throttle_applied, i.slip_deg))
             cutoff = t - self.max_seconds
             while self._buf and self._buf[0].t < cutoff:
                 self._buf.popleft()

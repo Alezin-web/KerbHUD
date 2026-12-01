@@ -31,6 +31,11 @@ from .fuel_module import FuelModule
 from .radar_module import RadarModule
 from .spotter_module import SpotterModule, SpotterRightModule
 from .tires_module import TiresModule
+from .weather_module import WeatherModule
+from .indicators_module import IndicatorsModule
+from .forecast_module import ForecastModule
+from .stint_module import StintModule
+from .slipwheels_module import SlipWheelsModule
 from .telemetry_module import TelemetryModule
 from .trackmap_module import TrackMapModule
 
@@ -44,29 +49,6 @@ def _draw_demo_badge(p: QPainter, right: float, y: float) -> None:
     p.setPen(QColor("#111111"))
     p.setFont(make_font(12, True))
     p.drawText(QRectF(right - 54, y, 50, 18), Qt.AlignCenter, "DEMO")
-
-
-class StatusModule(ModuleWindow):
-    """Conexão com o simulador, selo DEMO e a VERSÃO do app (numa captura de tela dá para saber qual
-    código está rodando)."""
-
-    def paint_content(self, p: QPainter, w: float, h: float) -> None:
-        s: Snapshot | None = self.snapshot
-        connected = bool(s and s.connected)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(theme.GREEN if connected else theme.GRAY))
-        p.drawEllipse(QPointF(16, h / 2), 5, 5)
-        p.setPen(QColor(theme.WHITE))
-        name = {Sim.IRACING: "iRACING", Sim.LMU: "LE MANS ULTIMATE", Sim.DEMO: "DEMO",
-                Sim.NONE: "SEM SIMULADOR"}[s.sim if s else Sim.NONE]
-        avail = w - 30 - 122
-        p.setFont(fit_font(p, name, 15, avail, True))
-        p.drawText(QRectF(30, 0, avail, h), Qt.AlignVCenter | Qt.AlignLeft, name)
-        if s and s.is_demo:
-            _draw_demo_badge(p, w - 66, (h - 18) / 2)
-        p.setPen(QColor(theme.GRAY))
-        p.setFont(make_font(12, True))
-        p.drawText(QRectF(w - 64, 0, 58, h), Qt.AlignVCenter | Qt.AlignRight, f"v{__version__}")
 
 
 class PlaceholderModule(ModuleWindow):
@@ -116,10 +98,10 @@ class PlaceholderModule(ModuleWindow):
 
 def create_module(module_id: str, ctx: ModuleContext | None = None) -> ModuleWindow:
     spec: ModuleSpec = MODULES[module_id]
-    cls = {"status": StatusModule, "inputs": InputsModule, "telemetry": TelemetryModule,
+    cls = {"status": IndicatorsModule, "inputs": InputsModule, "telemetry": TelemetryModule,
            "standings": StandingsModule, "relative": RelativeModule, "trackmap": TrackMapModule,
            "fuel": FuelModule, "damage": DamageModule, "tires": TiresModule,
            "spotter": SpotterModule, "spotter_right": SpotterRightModule, "radar": RadarModule, "digflag": DigFlagModule,
            "delta": DeltaModule, "gforce": GForceModule, "pace": PaceModule,
-           "pit": PitModule, "saver": SaverModule, "rivals": RivalsModule}.get(module_id, PlaceholderModule)
+           "pit": PitModule, "saver": SaverModule, "rivals": RivalsModule, "weather": WeatherModule, "forecast": ForecastModule, "stint": StintModule, "slipwheels": SlipWheelsModule}.get(module_id, PlaceholderModule)
     return cls(spec, ctx)

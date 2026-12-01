@@ -18,6 +18,8 @@ class TestModuleOptions(unittest.TestCase):
                 elif o.kind == "multi":
                     self.assertTrue(set(cur) <= {k for k, _l in o.choices}, f"{mid}.{o.key}")
                     self.assertIn(o.apply, ("column", "channel"))
+                elif o.kind == "order":
+                    self.assertEqual(sorted(cur), sorted(k for k, _l in o.choices), f"{mid}.{o.key}")
                 else:
                     self.assertIsInstance(cur, bool, f"{mid}.{o.key}")
 

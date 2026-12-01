@@ -28,6 +28,56 @@ def get_reserve(options: dict) -> float:
     return v if v in RESERVE_CHOICES else DEFAULT_RESERVE
 
 
+# ---- o que o módulo mostra (personalizável) ------------------------------ #
+ROW_KEYS = ("avg", "max", "min", "last", "need")  # MÉD, MÁX, MÍN, ÚLT (última volta), ALVO (o que precisa gastar por volta)
+ROW_DEFAULTS = {"avg": True, "max": True, "min": True, "last": False, "need": False}
+COL_KEYS = ("use", "laps", "add", "finish")  # USO, VOLTAS, ABAST., FIM
+FUEL_LABEL_W, FUEL_COL_W, FUEL_HIST_W = 62.0, 75.0, 198.0
+FUEL_ROW_H = 40.0
+FUEL_BASE_H = 210.0  # altura sem as linhas da tabela (cabeçalho, barra, títulos das colunas e rodapé)
+
+
+@dataclass(frozen=True)
+class FuelLayout:
+    rows: tuple
+    cols: tuple
+    history: bool
+
+
+def get_fuel_layout(options: dict) -> FuelLayout:
+    o = options if isinstance(options, dict) else {}
+    rows = tuple(k for k in ROW_KEYS if (o.get(f"row_{k}", ROW_DEFAULTS[k]) is not False if ROW_DEFAULTS[k]
+                                          else o.get(f"row_{k}") is True)) or ("avg",)
+    cols = tuple(k for k in COL_KEYS if o.get(f"col_{k}", True) is not False) or ("use",)
+    return FuelLayout(rows, cols, o.get("show_history", True) is not False)
+
+
+def fuel_left_width(lay: FuelLayout) -> float:
+    return FUEL_LABEL_W + FUEL_COL_W * len(lay.cols) + 20.0
+
+
+def fuel_design_size(options: dict) -> tuple[float, float]:
+    lay = get_fuel_layout(options)
+    return fuel_left_width(lay) + (FUEL_HIST_W if lay.history else 10.0), FUEL_BASE_H + FUEL_ROW_H * len(lay.rows)
+
+
+def fuel_row_usage(m, key: str, reserve_aware: bool = True):
+    """Consumo por volta (L ou %) de cada linha da tabela; None quando ainda não dá para saber."""
+    if key == "avg":
+        return m.per_lap
+    if key == "max":
+        return m.max_per_lap
+    if key == "min":
+        return m.min_per_lap
+    if key == "last":
+        return m.last_lap
+    if key == "need":  # o que precisa gastar por volta para chegar ao fim (com a reserva)
+        if m.level is None or m.laps_to_go is None or m.laps_to_go + m.reserve <= 0:
+            return None
+        return m.level / (m.laps_to_go + m.reserve)
+    return None
+
+
 @dataclass
 class Meter:
     """Resultado de UMA grandeza (combustível em L ou energia em %)."""

@@ -40,7 +40,7 @@ def tr(text: str) -> str:
 
 _MODULE_TITLES_EN = {"standings": "STANDINGS", "relative": "RELATIVE", "inputs": "INPUTS", "telemetry": "TELEMETRY",
                      "trackmap": "TRACK MAP", "fuel": "FUEL", "damage": "CAR DAMAGE", "tires": "TIRES",
-                     "spotter": "SPOTTER", "spotter_right": "SPOTTER RIGHT", "radar": "RADAR", "delta": "DELTA", "gforce": "FRICTION CIRCLE", "pace": "PACE", "pit": "PIT ESTIMATE", "rivals": "RIVALS", "saver": "FUEL SAVING", "digflag": "DIGFLAG", "status": "STATUS"}
+                     "spotter": "SPOTTER", "spotter_right": "SPOTTER RIGHT", "radar": "RADAR", "delta": "DELTA", "gforce": "FRICTION CIRCLE", "pace": "PACE", "pit": "PIT ESTIMATE", "rivals": "RIVALS", "saver": "FUEL SAVING", "weather": "WEATHER", "forecast": "FORECAST", "digflag": "DIGFLAG", "status": "INDICATORS", "stint": "STINT", "slipwheels": "SLIP ANGLE"}
 
 
 def module_title(mid: str, pt_title: str) -> str:

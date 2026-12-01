@@ -16,7 +16,11 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from ..core.assists import assist_on, pulse
 from ..core.history import get_throttle_source, get_throttle_width, throttle_of
 from ..core.history import decimate_columns
-from ..core.model import Inputs
+from ..core.fuel import FuelTracker, get_reserve
+from ..core.fuelsaver import build_saver
+from ..core.liftpoints import LIGHTS, LiftAdvisor, LiftView
+from ..core.model import Inputs, Snapshot
+from ..core.slip import SLIP_COLOR, format_slip, slip_unit
 from ..core.wheels import get_wheel_image, get_wheel_style, valid_image
 from ..core.viewmodel import (SHIFT_LED_COUNT, gear_label, get_shift_start, get_trace_s,
                               shift_lights, speed_unit, speed_value, steer_label)
@@ -48,6 +52,23 @@ class InputsModule(ModuleWindow):
     CORNER = 8.0  # retângulo com cantos levemente arredondados
     ANCHOR_TOPLEFT = True
     FIXED_SCALE = True
+
+    def __init__(self, *a, **k) -> None:
+        super().__init__(*a, **k)
+        self._fuel = FuelTracker()
+        self._lift = LiftAdvisor()
+        self._lift_view = LiftView()
+
+    def update_snapshot(self, snap: Snapshot) -> None:
+        if snap is not None and self.options.get("saving_lights") is True:
+            fv = self._fuel.update(snap, get_reserve(self.options))
+            m = fv.fuel if fv.fuel is not None else fv.energy
+            me = snap.player()
+            sv = build_saver(m, me.lap_dist_pct if me is not None else None)
+            self._lift_view = self._lift.update(snap, time.monotonic(), sv.save_pct)
+        else:
+            self._lift_view = LiftView()
+        super().update_snapshot(snap)
 
     def layout_size(self, avail_w: float, avail_h: float) -> tuple[float, float]:
         return max(avail_w, MIN_W), DESIGN_H
@@ -87,6 +108,8 @@ class InputsModule(ModuleWindow):
         self._pedals(p, i, live, abs_on, tc_on, lock_on)
         self._gear(p, i, live)
         self._speed_rpm(p, i, live, units)
+        if live:
+            self._lift_lights(p)
         self._wheel(p, i, live)
         p.restore()
         if glow:
@@ -111,6 +134,35 @@ class InputsModule(ModuleWindow):
         p.setBrush(Qt.NoBrush)
         p.setPen(QPen(c, 3.0))
         p.drawRoundedRect(QRectF(1.5, 1.5, w - 3, h - 3), self.CORNER, self.CORNER)
+
+    def _lift_lights(self, p: QPainter) -> None:
+        """Luzes de economia (ESTIMATIVA): 5 segmentos em cima da velocidade. Apagadas (bem fracas) = opção ligada, sem aviso;
+        enchem em amarelo ao se aproximar do ponto de levantar o pé e acendem todas em verde entre esse ponto e a freada.
+        O texto (LIFT≈ / ECO≈ distância) aparece no lugar da unidade da velocidade (ver `_lift_unit`)."""
+        v = self._lift_view
+        if self.options.get("saving_lights") is not True:
+            return
+        seg_w, gap, h, y = 13.0, 2.0, 7.0, 10.0
+        x0 = SPEED_X + (SPEED_W - (LIGHTS * seg_w + (LIGHTS - 1) * gap)) / 2
+        p.setPen(Qt.NoPen)
+        for n in range(LIGHTS):
+            if n < v.lit:
+                c = QColor(theme.GREEN if v.state == "lift" else theme.YELLOW)
+            else:
+                c = QColor(theme.LINE)
+                c.setAlphaF(0.55 if v.state in ("far", "approach") else 0.3)  # fraquinhas: só mostram que está ligado
+            p.setBrush(c)
+            p.drawRoundedRect(QRectF(x0 + n * (seg_w + gap), y, seg_w, h), 2.5, 2.5)
+
+    def _lift_unit(self, units: str) -> tuple[str, str]:
+        """Texto e cor da linha da unidade da velocidade: a unidade normal, ou o aviso de economia quando ele importa."""
+        v = self._lift_view
+        if self.options.get("saving_lights") is True:
+            if v.state == "lift":
+                return "LIFT≈", theme.GREEN
+            if v.state == "approach" and v.dist_m is not None:
+                return f"ECO≈ {v.dist_m:.0f}m", theme.YELLOW
+        return speed_unit(units), theme.GRAY
 
     # ---- gráfico embutido ---------------------------------------------- #
     def _trace(self, p: QPainter, live: bool, dx: float = 0.0) -> None:
@@ -143,6 +195,8 @@ class InputsModule(ModuleWindow):
         series.append(([throttle_of(s, src) for s in samples], 1.0, 0.0, theme.GREEN, get_throttle_width(self.options)))
         if self.options.get("trace_steering") is True:
             series.append(([s.steering for s in samples], 0.5, 0.5, theme.PURPLE, 1.6))
+        if self.options.get("trace_slip") is True:
+            series.append(([slip_unit(s.slip_deg) for s in samples], 1.0, 0.0, SLIP_COLOR, 1.6))  # -20°..+20°
         p.save()
         p.setClipRect(QRectF(x, y, w, h))
         for vals, vmul, voff, color, width in series:
@@ -162,6 +216,11 @@ class InputsModule(ModuleWindow):
                     if col != last_col:
                         p.drawEllipse(QPointF(px + (s.t - t0) * k, y + 6.0), 2.6, 2.6)
                         last_col = col
+        if self.options.get("show_slip") is True:  # número do slip angle no canto de baixo do gráfico
+            p.setPen(QColor(SLIP_COLOR))
+            p.setFont(make_font(12, True))
+            p.drawText(QRectF(x + 8, y + h - 17, 120, 15), Qt.AlignLeft | Qt.AlignVCenter,
+                       "SLIP " + format_slip(samples[-1].slip_deg))
         p.restore()
 
     # ---- pedais ---------------------------------------------------------- #
@@ -183,10 +242,6 @@ class InputsModule(ModuleWindow):
                 fh = max(4.0, BAR_H * v)  # mínimo visível para um toque leve
                 p.setBrush(QColor(colors[name]))
                 p.drawRoundedRect(QRectF(x, BAR_Y + BAR_H - fh, BAR_W, fh), 4, 4)
-            if lock_on and name == "brake":  # roda travando: ponto azul no alto da barra do freio
-                p.setPen(QPen(QColor(theme.BG), 1.5))
-                p.setBrush(QColor(theme.BLUE))
-                p.drawEllipse(QPointF(x + BAR_W / 2, BAR_Y + 8.0), 5.5, 5.5)
             p.setPen(QColor(theme.WHITE if live else theme.GRAY))
             p.setFont(make_font(12, True))
             # o rótulo pode passar um pouco da barra ("100%" é mais largo que ela)
@@ -217,9 +272,10 @@ class InputsModule(ModuleWindow):
         p.setFont(make_font(32, True))
         speed = f"{speed_value(i.speed_ms, units):.0f}" if live else "--"
         p.drawText(QRectF(SPEED_X, 24, SPEED_W, 40), Qt.AlignCenter, speed)
-        p.setPen(QColor(theme.GRAY))
-        p.setFont(make_font(13))
-        p.drawText(QRectF(SPEED_X, 64, SPEED_W, 16), Qt.AlignCenter, speed_unit(units))
+        unit, ucol = self._lift_unit(units) if live else (speed_unit(units), theme.GRAY)
+        p.setPen(QColor(ucol))
+        p.setFont(make_font(13, ucol != theme.GRAY))
+        p.drawText(QRectF(SPEED_X - 4, 64, SPEED_W + 8, 16), Qt.AlignCenter, unit)
         p.setFont(make_font(12))
         rpm = f"{i.rpm:,.0f}".replace(",", " ") + " rpm" if live else "-- rpm"
         p.drawText(QRectF(SPEED_X - 8, 82, SPEED_W + 16, 16), Qt.AlignCenter, rpm)

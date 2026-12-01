@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase, QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                               QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QMessageBox,
+                               QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QMessageBox,
                                QPushButton, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from ..core import updater
@@ -317,6 +319,38 @@ class ModuleConfigDialog(QDialog):
                 box.addWidget(pick)
                 box.addWidget(clear)
                 form.addRow(tr(o.label), box)
+            elif o.kind == "order":  # lista com botões subir/descer
+                form.addRow(QLabel(tr(o.label)))
+                labels = dict(o.choices)
+                lst = QListWidget()
+                lst.setMaximumHeight(210)
+                for key in cur:
+                    it = QListWidgetItem(tr(labels.get(key, key)))
+                    it.setData(Qt.UserRole, key)
+                    lst.addItem(it)
+                if lst.count():
+                    lst.setCurrentRow(0)
+
+                def _emit(l=lst, op=o):
+                    manager.set_option(mid, op.key, [l.item(i).data(Qt.UserRole) for i in range(l.count())])
+
+                def _move(delta, l=lst):
+                    row = l.currentRow()
+                    new = row + delta
+                    if row < 0 or not 0 <= new < l.count():
+                        return
+                    it = l.takeItem(row)
+                    l.insertItem(new, it)
+                    l.setCurrentRow(new)
+                    _emit()
+                up, down = QPushButton(tr("Subir")), QPushButton(tr("Descer"))
+                up.clicked.connect(lambda _c=False: _move(-1))
+                down.clicked.connect(lambda _c=False: _move(1))
+                box = QHBoxLayout()
+                box.addWidget(up)
+                box.addWidget(down)
+                form.addRow(lst)
+                form.addRow(box)
             elif o.kind == "bool":
                 w = QCheckBox(tr(o.label))
                 w.setChecked(bool(cur))

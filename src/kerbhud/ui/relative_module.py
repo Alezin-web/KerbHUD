@@ -73,7 +73,8 @@ class RelativeModule(ModuleWindow):
 
     def layout_size(self, avail_w: float, avail_h: float) -> tuple[float, float]:
         """O painel se ajusta ao número de linhas (poucos carros = painel baixo); o texto não muda de tamanho."""
-        used = HEADER_H + self._row_count(self._current_view()) * ROW_H + FOOTER_H
+        used = HEADER_H + self._row_count(self._current_view()) * ROW_H + (
+            FOOTER_H if get_relative_options(self.options).show_footer else 0.0)
         return avail_w, min(used, avail_h)
 
     # ---- desenho -------------------------------------------------------- #
@@ -119,7 +120,8 @@ class RelativeModule(ModuleWindow):
             p.setPen(QColor(theme.GRAY))
             p.setFont(make_font(13))
             p.drawText(QRectF(0, HEADER_H, w, ROW_H * 3), Qt.AlignCenter, view.message)
-        self._footer(p, w, HEADER_H + n_rows * ROW_H, view)
+        if opts.show_footer:
+            self._footer(p, w, HEADER_H + n_rows * ROW_H, view, opts)
 
     # ---- barras ---------------------------------------------------------- #
     def _events_bar(self, p: QPainter, w: float) -> None:
@@ -153,7 +155,7 @@ class RelativeModule(ModuleWindow):
             icons.x_icon(p, w - 10 - tw - 10, 18, 10, theme.GRAY)
 
     @staticmethod
-    def _footer(p: QPainter, w: float, y: float, view: RelativeView) -> None:
+    def _footer(p: QPainter, w: float, y: float, view: RelativeView, opts) -> None:
         bar = view.bar
         bg = QColor(theme.PANEL_ALT)
         bg.setAlphaF(0.9)
@@ -167,8 +169,9 @@ class RelativeModule(ModuleWindow):
         p.drawText(QRectF(10, y + 2, name_w + 2, FOOTER_H - 2), Qt.AlignLeft | Qt.AlignVCenter, bar.name)
         p.setPen(QColor(theme.GRAY))
         p.setFont(make_font(17, semibold=True))
-        p.drawText(QRectF(10 + name_w + 7, y + 2, 220, FOOTER_H - 2), Qt.AlignLeft | Qt.AlignVCenter, bar.time_text)
-        if bar.lap_text:  # "Lap" colado ao valor, ambos encostados na direita
+        if opts.show_race_time:
+            p.drawText(QRectF(10 + name_w + 7, y + 2, 220, FOOTER_H - 2), Qt.AlignLeft | Qt.AlignVCenter, bar.time_text)
+        if bar.lap_text and opts.show_lap:  # "Lap" colado ao valor, ambos encostados na direita
             p.setFont(make_font(18, True))
             val_w = p.fontMetrics().horizontalAdvance(bar.lap_text)
             p.setPen(QColor(theme.WHITE))
@@ -203,11 +206,11 @@ class RelativeModule(ModuleWindow):
         p.setFont(fit_font(p, car.driver_name, NAME_FONT_PX, avail, True))
         p.drawText(QRectF(NAME_X + slot, y, avail, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, car.driver_name)
         p.restore()
-        self._license_and_rating(p, y, car, view)
+        self._license_and_rating(p, y, car, view, get_relative_options(self.options).show_sr)
 
     @staticmethod
-    def _license_and_rating(p: QPainter, y: float, car: CarState, view: RelativeView) -> None:
-        if car.license_class:  # [SR][letra] na cor da licença
+    def _license_and_rating(p: QPainter, y: float, car: CarState, view: RelativeView, show_sr: bool = True) -> None:
+        if car.license_class and show_sr:  # [SR][letra] na cor da licença
             color = license_color(car.license_class)
             sr = f"{car.license_sr:.1f}" if car.license_sr is not None else ""
             icons.pill(p, QRectF(LIC_X, y + 4, 46, ROW_H - 8), icons.shade(color, 0.55), sr,
@@ -240,7 +243,10 @@ class RelativeModule(ModuleWindow):
         self._common_cells(p, y, me, view, True)
         if not me.license_class:  # LMU: Driver Rank / Safety Rank informados (sem iRating)
             x = LIC_X
+            o = get_relative_options(self.options)
             for label, value in self._ranks_parts():
+                if (label == "SR" and not o.show_sr) or (label == "DR" and not o.show_dr):
+                    continue
                 x += icons.rank_chip(p, x, y + ROW_H / 2, label, str(value), badges.tier_color(value), h=ROW_H - 8,
                                      px=14) + 6
         icons.pill(p, QRectF(GAP_X, y + 4, GAP_W, ROW_H - 8), "#2a2a31", "0.0", fg=theme.WHITE, px=17, radius=3,

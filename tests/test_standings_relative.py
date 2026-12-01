@@ -395,16 +395,17 @@ class TestStandings(unittest.TestCase):
         cars = [car(1, 1, irating=2710), car(2, 2, irating=2000)]
         ir = DriverProfile(license_class="A", license_sr=3.456, irating=2710, source=ProfileSource.LIVE)
         chips = build_standings(snap(cars, me=1, profile=ir, sim=Sim.IRACING), self.OPTS).chips
-        self.assertEqual([(c.label, c.value) for c in chips], [("LIC", "A 3.46"), ("iR", "2710")])
+        self.assertEqual([(c.label, c.value) for c in chips][:2], [("LIC", "A 3.46"), ("iR", "2710")])
+        self.assertEqual(chips[2].label, "SOF")  # força do grid (iRating de quem está na sessão)
         self.assertIsNotNone(chips[1].delta)  # iRating projetado (estimativa) do piloto
         prac = build_standings(snap(cars, session_type="Practice", me=1, profile=ir, sim=Sim.IRACING),
                                self.OPTS).chips
         self.assertIsNone(prac[1].delta)
         none = build_standings(snap(cars, me=1, sim=Sim.LMU), self.OPTS).chips
-        self.assertEqual([(c.label, c.value, c.available) for c in none], [("RANK", "n/d", False)])
+        self.assertEqual([(c.label, c.value, c.available) for c in none], [("RANK", "n/d", False), ("SOF", "2.3k", True)])
         man = DriverProfile(driver_rank="Gold", safety_rank="Silver", source=ProfileSource.MANUAL)
         chips = build_standings(snap(cars, me=1, profile=man, sim=Sim.LMU), self.OPTS).chips
-        self.assertEqual([(c.label, c.value) for c in chips], [("DRIVER*", "Gold"), ("SAFETY*", "Silver")])
+        self.assertEqual([(c.label, c.value) for c in chips], [("DRIVER*", "Gold"), ("SAFETY*", "Silver"), ("SOF", "2.3k")])
         demo = build_standings(snap(cars, me=1, profile=man, sim=Sim.DEMO), self.OPTS).chips
         self.assertEqual(demo[0].label, "DRIVER")  # DEMO não marca como "manual"
 
@@ -545,9 +546,10 @@ class TestStandingsLayout(unittest.TestCase):
     def test_design_width_never_grows_so_saved_windows_keep_every_column(self):
         """Janelas de layouts salvos são ajustadas à largura anterior (1124): o desenho não pode passar disso,
         senão a última coluna (NRG) sumiria sozinha para quem já tinha tudo visível."""
-        self.assertLessEqual(standings_design_size({})[0], 1124.0)
-        full = standings_design_size({})[0]
-        self.assertEqual({c.key for c in fit_columns(get_standings_options({}), 1124.0)}, {
+        off = {"show_ir_delta": False}  # layouts salvos antigos recebem a variação de iRating DESLIGADA (migração)
+        self.assertLessEqual(standings_design_size(off)[0], 1124.0)
+        full = standings_design_size(off)[0]
+        self.assertEqual({c.key for c in fit_columns(get_standings_options(off), 1124.0)}, {
             "pos", "num", "flag", "name", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "nrg"})
         self.assertLessEqual(full, 1124.0)
 

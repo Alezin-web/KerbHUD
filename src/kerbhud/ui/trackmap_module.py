@@ -11,6 +11,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 
 from ..core.classes import class_style, text_on
+from ..core.sectormap import SectorLearner, yellow_spans
 from ..core.smooth import PointSmoother
 from ..core.model import CAP_PLAYER_XY_ESTIMATED
 from ..core.trackmap import MapCar, TrackRecorder, TrackStore, map_cars
@@ -37,12 +38,21 @@ class TrackMapModule(ModuleWindow):
         self._rec = self.recorder
         self._smoother = PointSmoother()
         self._last_cars: list[MapCar] = []
+        self._sector_learner = SectorLearner()
+        self._spans: list = []  # trechos sob amarela (início, fim) em fração da volta
+        self._span_track = None
 
     def update_snapshot(self, snap) -> None:
         # grava o traçado a CADA snapshot (não só quando a janela é redesenhada): a volta de gravação precisa de amostras densas
         rec = self._demo_recorder if snap.is_demo else self.recorder
         self._shape = rec.update(snap) if snap.connected else None
         self._rec = rec
+        key = snap.session.track_name if snap.connected else None
+        if key != self._span_track:  # pista nova: os limites dos setores aprendidos não valem mais
+            self._sector_learner.reset()
+            self._span_track = key
+        starts = self._sector_learner.update(snap) if snap.connected else None
+        self._spans = yellow_spans(starts, snap.session.sector_yellow) if self.options.get("show_sector_yellow", True) is not False else []
         if self._shape is not None:  # posições de todos os carros; o desenho as suaviza entre as atualizações do jogo
             self._last_cars = map_cars(snap, self._shape)
             self._smoother.update({mc.car.idx: (mc.x, mc.y) for mc in self._last_cars})
@@ -138,6 +148,7 @@ class TrackMapModule(ModuleWindow):
         pen.setJoinStyle(Qt.RoundJoin)
         p.setPen(pen)
         p.drawPath(path)
+        self._yellow_sectors(p, f, shape)
         self._start_line(p, pts)
         pos = self._smoother.frame()
         cars = [MapCar(mc.car, *pos.get(mc.car.idx, (mc.x, mc.y)), mc.on_track) for mc in self._last_cars]
@@ -146,6 +157,22 @@ class TrackMapModule(ModuleWindow):
             self._car(p, f, mc, False)
         if me is not None:  # o meu carro por cima de todos
             self._car(p, f, me, True)
+
+    def _yellow_sectors(self, p: QPainter, f, shape) -> None:
+        """Linha amarela sobre o trecho dos setores sob bandeira amarela (só o LMU informa qual setor)."""
+        if not self._spans:
+            return
+        pen = QPen(QColor("#f5c400"), 6.0)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(pen)
+        for a, b in self._spans:
+            steps = max(int((b - a) * len(shape.points)), 2)
+            path = QPainterPath(QPointF(*f(*shape.xy_at(a))))
+            for k in range(1, steps + 1):
+                path.lineTo(*f(*shape.xy_at(a + (b - a) * k / steps)))
+            p.drawPath(path)
 
     @staticmethod
     def _start_line(p: QPainter, pts) -> None:

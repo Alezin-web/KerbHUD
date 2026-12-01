@@ -42,6 +42,15 @@ class LapTiming:
     avg_n: int = 0                          # quantas voltas entraram na média
 
 
+def sector_gaps(last: list, best: list) -> list:
+    """Quanto cada setor da última volta ficou atrás do melhor setor (s; 0 = foi o melhor). None = sem dado."""
+    out = []
+    for i, v in enumerate(last):
+        b = best[i] if i < len(best) else None
+        out.append(None if v is None or b is None else max(0.0, v - b))
+    return out
+
+
 @dataclass
 class LapRaw:
     lap: int                                  # contador de voltas concluídas
