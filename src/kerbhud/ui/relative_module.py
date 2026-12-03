@@ -12,21 +12,34 @@ from ..core.classes import class_style, license_color
 from ..core.incidents import IncidentCounter
 from ..core.irating import format_ir
 from ..core.model import CarState
-from ..core.relative import (DESIGN_W, FOOTER_H, HEADER_H, NAME_FONT_PX, ROW_H, STATE_ALERT, STATE_DANGER, STATE_FAVORABLE,
+from ..core.relative import (COMPACT_W, format_driver_name, DESIGN_W, FOOTER_H, HEADER_H, NAME_FONT_PX, ROW_H, STATE_ALERT, STATE_DANGER, STATE_FAVORABLE,
                              RelativeEntry, RelativeTracker, RelativeView, get_relative_options)
 from . import icons, theme
 from .module_base import ModuleWindow, fit_font, make_font
 
-POS_X, POS_W = 8.0, 34.0
-NUM_X, NUM_W = 44.0, 56.0
-NAME_X = 102.0
 BADGE_SLOT = 28.0  # sem iRating (LMU): coluna do selo de contato, no lugar onde ficaria a bandeira
-RIGHT = DESIGN_W - 8.0
-ARROW_W, GAP_W, IR_W, LIC_W = 18.0, 68.0, 110.0, 76.0
-GAP_X = RIGHT - ARROW_W - GAP_W - 2.0
-IR_X = GAP_X - 4.0 - IR_W
-LIC_X = IR_X - 4.0 - LIC_W
-NAME_W = LIC_X - 4.0 - NAME_X
+
+
+class Geo:
+    """Colunas do Relative (unidades de desenho). O visual compacto é mais estreito: menos largura no nome, licença numa
+    pílula só e iRating sem a variação."""
+
+    def __init__(self, compact: bool) -> None:
+        self.compact = compact
+        self.dw = COMPACT_W if compact else DESIGN_W
+        self.pos_x, self.pos_w = (6.0, 30.0) if compact else (8.0, 34.0)
+        self.num_x, self.num_w = (38.0, 50.0) if compact else (44.0, 56.0)
+        self.name_x = 84.0 if compact else 102.0
+        self.right = self.dw - 8.0
+        self.arrow_w, self.gap_w = (14.0, 60.0) if compact else (18.0, 68.0)
+        self.ir_w, self.lic_w = (62.0, 56.0) if compact else (110.0, 76.0)
+        self.gap_x = self.right - self.arrow_w - self.gap_w - 2.0
+        self.ir_x = self.gap_x - 4.0 - self.ir_w
+        self.lic_x = self.ir_x - 4.0 - self.lic_w
+        self.name_w = self.lic_x - 4.0 - self.name_x
+
+
+_GEO = {False: Geo(False), True: Geo(True)}
 
 # cor de fundo da caixa de gap por estado (texto branco; amarelo usa texto escuro)
 _BOX_BG = {"lap_ahead": ("#b3262d", 0.90), "lap_behind": ("#2f6bff", 0.85), STATE_FAVORABLE: ("#14a24d", 0.80),
@@ -71,10 +84,16 @@ class RelativeModule(ModuleWindow):
             return 3
         return max(len(view.ahead) + 1 + len(view.behind), 3 if view.message else 1)
 
+    @property
+    def _geo(self) -> Geo:
+        return _GEO[get_relative_options(self.options).compact]
+
     def layout_size(self, avail_w: float, avail_h: float) -> tuple[float, float]:
         """O painel se ajusta ao número de linhas (poucos carros = painel baixo); o texto não muda de tamanho."""
-        used = HEADER_H + self._row_count(self._current_view()) * ROW_H + (
-            FOOTER_H if get_relative_options(self.options).show_footer else 0.0)
+        o = get_relative_options(self.options)
+        view = self._current_view()
+        rows = self._row_count(view) if o.adapt or view.me is None else o.ahead + 1 + o.behind
+        used = HEADER_H + rows * ROW_H + (FOOTER_H if o.show_footer else 0.0)
         return avail_w, min(used, avail_h)
 
     # ---- desenho -------------------------------------------------------- #
@@ -86,7 +105,11 @@ class RelativeModule(ModuleWindow):
             self._events_bar(p, w)
         # sem linhas em branco: só os carros que existem (a altura do painel acompanha, ver `layout_size`)
         slots: list = list(view.ahead) + ["me"] + list(view.behind)
-        n_rows = self._row_count(view)
+        # tamanho fixo (adaptar desligado): o "eu" fica sempre na mesma linha; os lugares sem carro ficam em branco
+        pad_top = pad_bot = 0
+        if not opts.adapt and view.me is not None:
+            pad_top, pad_bot = max(opts.ahead - len(view.ahead), 0), max(opts.behind - len(view.behind), 0)
+        n_rows = self._row_count(view) + pad_top + pad_bot
 
         # animação de ultrapassagem: rank 1 = ainda à frente, 0 = já passei -> passar um carro (rank cai)
         # destaca em verde; ser ultrapassado (rank sobe) destaca em vermelho
@@ -110,11 +133,11 @@ class RelativeModule(ModuleWindow):
             order.append((an.moving, k, slot, an))
         order.sort(key=lambda t: t[0])  # quem se move é desenhado por último (fica por cima)
         for _moving, k, slot, an in order:
-            y = HEADER_H + (k + an.dy_rows) * ROW_H
+            y = HEADER_H + (k + pad_top + an.dy_rows) * ROW_H
             if slot == "me":
                 self._me_row(p, w, y, view)
             else:
-                self._entry_row(p, w, y, slot, view, k, pulse, an)
+                self._entry_row(p, w, y, slot, view, k + pad_top, pulse, an)
         self.is_animating = self._anim.active(now)
         if view.message and not view.ahead and not view.behind:
             p.setPen(QColor(theme.GRAY))
@@ -186,51 +209,63 @@ class RelativeModule(ModuleWindow):
     # ---- linhas ---------------------------------------------------------- #
     def _common_cells(self, p: QPainter, y: float, car: CarState, view: RelativeView, bold: bool,
                       reserve: float = 0.0) -> None:
+        g = self._geo
         st = class_style(car.class_name, car.class_color, self.snapshot.sim if self.snapshot else None)
         p.setPen(QColor(theme.WHITE))
         p.setFont(make_font(20, True))
-        p.drawText(QRectF(POS_X, y, POS_W, ROW_H), Qt.AlignCenter, str(car.class_position or car.position or "-"))
-        icons.slash(p, NUM_X, y + 6, 6, ROW_H - 12, st.color)
+        p.drawText(QRectF(g.pos_x, y, g.pos_w, ROW_H), Qt.AlignCenter, str(car.class_position or car.position or "-"))
+        icons.slash(p, g.num_x, y + 6, 6, ROW_H - 12, st.color)
         p.setPen(QColor(theme.WHITE))
         p.setFont(make_font(19, True))
-        p.drawText(QRectF(NUM_X + 14, y, NUM_W - 14, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, car.car_number or "?")
+        p.drawText(QRectF(g.num_x + 14, y, g.num_w - 14, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, car.car_number or "?")
         slot = self._badge_slot()
         if slot and car.is_player and self.snapshot.profile.contact_badge:
-            icons.contact_badge(p, NAME_X + slot / 2 - 2, y + ROW_H / 2, badges.slug(self.snapshot.profile.contact_badge),
+            icons.contact_badge(p, g.name_x + slot / 2 - 2, y + ROW_H / 2, badges.slug(self.snapshot.profile.contact_badge),
                                 self.ctx.badges, ROW_H - 8)
-        avail = NAME_W - reserve - slot
+        avail = g.name_w - reserve - slot
         p.save()
-        p.setClipRect(QRectF(NAME_X + slot, y, avail, ROW_H))
+        p.setClipRect(QRectF(g.name_x + slot, y, avail, ROW_H))
         p.setPen(QColor(theme.WHITE))
         # nome COMPLETO: sem abreviar nem cortar; se for muito longo, a fonte encolhe até caber
-        p.setFont(fit_font(p, car.driver_name, NAME_FONT_PX, avail, True))
-        p.drawText(QRectF(NAME_X + slot, y, avail, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, car.driver_name)
+        shown = format_driver_name(car.driver_name, get_relative_options(self.options).name_format)
+        if g.compact:  # compacto: fonte fixa e o nome é cortado com "…" (como no print de referência)
+            p.setFont(make_font(NAME_FONT_PX - 1, True))
+            name = p.fontMetrics().elidedText(shown, Qt.ElideRight, int(avail))
+        else:
+            p.setFont(fit_font(p, shown, NAME_FONT_PX, avail, True))
+            name = shown
+        p.drawText(QRectF(g.name_x + slot, y, avail, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, name)
         p.restore()
-        self._license_and_rating(p, y, car, view, get_relative_options(self.options).show_sr)
+        self._license_and_rating(p, y, car, view, get_relative_options(self.options).show_sr,
+                                 get_relative_options(self.options).show_irating)
 
-    @staticmethod
-    def _license_and_rating(p: QPainter, y: float, car: CarState, view: RelativeView, show_sr: bool = True) -> None:
+    def _license_and_rating(self, p: QPainter, y: float, car: CarState, view: RelativeView, show_sr: bool = True,
+                            show_irating: bool = True) -> None:
+        g = self._geo
         if car.license_class and show_sr:  # [SR][letra] na cor da licença
             color = license_color(car.license_class)
             sr = f"{car.license_sr:.1f}" if car.license_sr is not None else ""
-            icons.pill(p, QRectF(LIC_X, y + 4, 46, ROW_H - 8), icons.shade(color, 0.55), sr,
-                       fg=theme.WHITE, px=15, radius=3)
-            icons.pill(p, QRectF(LIC_X + 48, y + 4, 28, ROW_H - 8), color, car.license_class, px=17, radius=3)
-        if car.irating is not None:  # pílula branca com iRating e variação projetada
-            rect = QRectF(IR_X, y + 4, IR_W, ROW_H - 8)
+            if g.compact:  # uma pílula só: "A 2.2"
+                icons.pill(p, QRectF(g.lic_x, y + 4, g.lic_w, ROW_H - 8), color, f"{car.license_class} {sr}".strip(), px=15, radius=3)
+            else:
+                icons.pill(p, QRectF(g.lic_x, y + 4, 46, ROW_H - 8), icons.shade(color, 0.55), sr,
+                           fg=theme.WHITE, px=15, radius=3)
+                icons.pill(p, QRectF(g.lic_x + 48, y + 4, 28, ROW_H - 8), color, car.license_class, px=17, radius=3)
+        if car.irating is not None and show_irating:  # pílula branca com iRating e variação projetada
+            rect = QRectF(g.ir_x, y + 4, g.ir_w, ROW_H - 8)
             icons.pill(p, rect, "#f4f4f5", "", radius=3)
             p.setPen(QColor("#111111"))
             p.setFont(make_font(17, True))
-            p.drawText(QRectF(IR_X + 7, y + 4, 56, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter,
+            p.drawText(QRectF(g.ir_x + 7, y + 4, 56, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter,
                        format_ir(car.irating))
-            delta = view.ir_deltas.get(car.idx)
+            delta = None if g.compact else view.ir_deltas.get(car.idx)
             if delta is not None:
                 good = delta >= 0
                 color = "#14a24d" if good else "#d63a3f"
-                icons.triangle(p, IR_X + 70, y + ROW_H / 2, good, color, 5.5)
+                icons.triangle(p, g.ir_x + 70, y + ROW_H / 2, good, color, 5.5)
                 p.setPen(QColor(color))
                 p.setFont(make_font(15, True))
-                p.drawText(QRectF(IR_X + 78, y + 4, IR_W - 80, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter,
+                p.drawText(QRectF(g.ir_x + 78, y + 4, g.ir_w - 80, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter,
                            str(abs(delta)))
 
     def _me_row(self, p: QPainter, w: float, y: float, view: RelativeView) -> None:
@@ -242,14 +277,14 @@ class RelativeModule(ModuleWindow):
         p.drawRect(QRectF(0, y + 1, w, ROW_H - 2))
         self._common_cells(p, y, me, view, True)
         if not me.license_class:  # LMU: Driver Rank / Safety Rank informados (sem iRating)
-            x = LIC_X
+            x = self._geo.lic_x
             o = get_relative_options(self.options)
             for label, value in self._ranks_parts():
                 if (label == "SR" and not o.show_sr) or (label == "DR" and not o.show_dr):
                     continue
                 x += icons.rank_chip(p, x, y + ROW_H / 2, label, str(value), badges.tier_color(value), h=ROW_H - 8,
                                      px=14) + 6
-        icons.pill(p, QRectF(GAP_X, y + 4, GAP_W, ROW_H - 8), "#2a2a31", "0.0", fg=theme.WHITE, px=17, radius=3,
+        icons.pill(p, QRectF(self._geo.gap_x, y + 4, self._geo.gap_w, ROW_H - 8), "#2a2a31", "0.0", fg=theme.WHITE, px=17, radius=3,
                    alpha=0.9)
 
     def _badge_slot(self) -> float:
@@ -298,7 +333,8 @@ class RelativeModule(ModuleWindow):
             p.drawRect(QRectF(1, y + 1.5, w - 2, ROW_H - 3))
         self._common_cells(p, y, e.car, view, e.fight, 38.0 if (not e.present or e.in_pit or e.lap_diff != 0) else 0.0)
         # marcas: PIT e voltas de diferença, no fim do nome
-        tag_x = NAME_X + NAME_W - 34
+        g = self._geo
+        tag_x = g.name_x + g.name_w - 34
         if not e.present:
             icons.pill(p, QRectF(tag_x, y + 6, 34, ROW_H - 12), "#5a5a63", "OUT", px=12, radius=3)
         elif e.in_pit:
@@ -310,8 +346,8 @@ class RelativeModule(ModuleWindow):
         # caixa de gap colorida + seta de tendência
         bg_color, alpha = _BOX_BG.get(e.box, _BOX_BG["neutral"])
         fg = "#111111" if e.box == STATE_ALERT else theme.WHITE
-        icons.pill(p, QRectF(GAP_X, y + 4, GAP_W, ROW_H - 8), bg_color, e.gap_text, fg=fg, px=18, radius=3, alpha=alpha)
-        self._trend_arrow(p, RIGHT - ARROW_W / 2, y + ROW_H / 2, e)
+        icons.pill(p, QRectF(g.gap_x, y + 4, g.gap_w, ROW_H - 8), bg_color, e.gap_text, fg=fg, px=18, radius=3, alpha=alpha)
+        self._trend_arrow(p, g.right - g.arrow_w / 2, y + ROW_H / 2, e)
         p.setOpacity(base)
 
     @staticmethod

@@ -95,7 +95,7 @@ def design_size(module_id: str, options: dict) -> tuple[float, float]:
 
 
 #: módulos cuja janela acompanha a mudança do tamanho de projeto quando uma opção (colunas, visual) é trocada
-REFIT_MODULES = ("standings", "damage", "tires", "status", "stint")
+REFIT_MODULES = ("standings", "damage", "tires", "status", "stint", "relative")
 #: escala mínima (pixels por unidade de desenho) ao trocar para um visual que precisa de letras grandes
 REFIT_MIN_SCALE = {("damage", "text"): 0.8}
 

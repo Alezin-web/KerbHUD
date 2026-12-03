@@ -7,8 +7,9 @@ import time
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
 
-from ..core.digflag import (BLINK_FLAGS, DEBRIS_STRIPE, FLAG_CODE, FLAG_LED, THICK_BORDER_FLAGS, DigFlagTracker,
-                            led_pattern, debris_stripe)
+from ..core.digflag import (BLINK_FLAGS, BLUE_STRIPE, DEBRIS_STRIPE, FLAG_CODE, FLAG_LED, THICK_BORDER_FLAGS, DigFlagTracker,
+                            led_pattern, debris_stripe, blue_stripe)
+from ..core.model import Sim
 from .module_base import ModuleWindow
 
 BORDER_DOTS = 20  # LEDs por lado da moldura
@@ -104,6 +105,10 @@ class DigFlagModule(ModuleWindow):
                     lit = pattern is None and v.primary != "black"  # preta: miolo apagado (fica escuro)
                 if lit and v.primary == "debris" and debris_stripe(gx, gy):
                     stripe = QColor(DEBRIS_STRIPE)
+                    stripe.setAlphaF(0.25 if blink_off else 0.95)
+                    p.setBrush(stripe)
+                elif lit and v.primary == "blue" and v.sim == Sim.IRACING and blue_stripe(gx, gy):
+                    stripe = QColor(BLUE_STRIPE)  # iRacing: azul com faixa amarela no meio
                     stripe.setAlphaF(0.25 if blink_off else 0.95)
                     p.setBrush(stripe)
                 else:

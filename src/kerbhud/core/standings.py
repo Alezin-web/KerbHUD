@@ -98,6 +98,7 @@ class StandingsOptions:
     tire_style: str = "ring"  # "ring" | "classic" | "letters"
     show_sof: bool = True  # SOF (força do grid, iRacing) no rodapé
     show_ir_delta: bool = True  # alarga a coluna de licença: iRacing, corrida: ▲/▼ com a variação projetada de iRating ao lado do iRating
+    show_left: bool = True  # pilotos que SAÍRAM da sessão continuam na lista, apagados (OUT); desligado: somem (o piloto local fica)
 
     @property
     def header_factor(self) -> float:
@@ -144,7 +145,8 @@ def get_standings_options(options: dict) -> StandingsOptions:
                             o.get("tire_axles", True) is not False,
                             o.get("tire_style") if o.get("tire_style") in TIRE_STYLES else "ring",
                             o.get("show_sof", True) is not False,
-                            o.get("show_ir_delta", True) is not False)
+                            o.get("show_ir_delta", True) is not False,
+                            o.get("show_left", True) is not False)
 
 
 def sanitize_order(raw) -> tuple:
@@ -473,6 +475,8 @@ def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optiona
                        if not lap_time(c) and c.in_session]
             untimed.sort(key=lambda c: (c.class_name or "", c.idx))
             all_cars = all_cars + untimed
+    if not opts.show_left:
+        all_cars = [c for c in all_cars if c.in_session or c.is_player]
     view.total = len(all_cars)
     me = snap.player()
     deltas = ir_deltas(all_cars) if race else {}

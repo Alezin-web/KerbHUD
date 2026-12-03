@@ -1,3 +1,15 @@
+## 0.19.1
+
+**Correções**
+* **Standings (LMU): pilotos de partidas antigas não ficam mais na lista.** Ao ir para outra partida na mesma pista, quem estava na anterior (apagado, com a última volta) continuava aparecendo. Agora a lista é limpa quando o relógio da sessão volta no tempo ou quando nenhum dos rivais antigos está mais lá.
+* **Nova opção em Config, Standings:** "Mostrar quem saiu da sessão (apagado, com a última volta)". Ligada (padrão) mantém o comportamento de sempre; desligada, quem sai do servidor some da lista na hora.
+* **Relative: "Mostrar iRating" agora funciona.** A opção existia, mas não escondia nada; desmarcada, a pílula de iRating (com a variação ▲/▼) some de todas as linhas.
+* **Relative: nova opção "Ajustar o painel à quantidade de pilotos".** Ligada (padrão, como sempre foi), o painel só tem as linhas dos carros que existem. Desligada, ele mantém o tamanho fixo (à frente + você + atrás) e o seu carro fica sempre na mesma linha, com os lugares sem carro em branco.
+* **DigFlag (só iRacing): a bandeira azul agora tem a faixa amarela na diagonal, passando pelo meio**, como a do simulador. No LMU ela continua toda azul.
+* **Relative: formato do nome** (Config, Relative, "Nome do piloto"): inteiro (Alex Emanuel), inicial no nome (A. Emanuel) ou inicial no sobrenome (Alex E.). Assim o nome não precisa ser cortado com "…" no visual compacto.
+* **Relative: novo visual compacto/estreito** (Config, Relative: "Visual compacto"). A largura de projeto cai de 650 para 470: nomes cortados com "…", licença numa pílula só ("A 2.2"), iRating sem a variação e colunas mais juntas. Ao ligar, a janela estreita sozinha mantendo o tamanho do texto.
+
+
 ## 0.19.0
 
 ![Novidades da 0.19](novidades-0.19.0.png)

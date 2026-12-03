@@ -98,6 +98,45 @@ class TestRoster(unittest.TestCase):
         out = self.r.update(snap([self.a], track="Spa", session_type="Qualifying"))
         self.assertEqual(len(out.cars), 1)
 
+    def test_other_match_on_the_same_track_clears_the_memory(self):
+        """Feedback de piloto: ao ir para OUTRA partida (mesma pista e sessão), os fantasmas da anterior ficavam."""
+        self.r.update(snap([self.a, self.b, self.c], player_idx=2))
+        novo = [mk(0, "Dora", 1), mk(1, "Edu", 2), mk(2, "Caco", 3, player=True)]
+        out = self.r.update(snap(novo, player_idx=2))  # nenhum rival em comum (só o piloto local): é outra partida
+        self.assertEqual([c.driver_name for c in out.cars], ["Dora", "Edu", "Caco"])
+        self.assertTrue(all(c.in_session for c in out.cars))
+        # alguém saiu mas os outros continuam aqui: é a mesma partida (Beto vira fantasma)
+        self.r.reset()
+        self.r.update(snap([self.a, self.b, self.c], player_idx=2))
+        out = self.r.update(snap([self.a, self.c], player_idx=1))
+        self.assertEqual(len(out.cars), 3)
+        self.r.reset()
+        self.r.update(snap([self.a, self.b], player_idx=None))
+        out = self.r.update(snap([mk(0, "Dora", 1), mk(1, "Edu", 2)]))  # ninguém em comum: outra partida
+        self.assertEqual([c.driver_name for c in out.cars], ["Dora", "Edu"])
+        self.assertTrue(all(c.in_session for c in out.cars))
+
+    def test_clock_going_back_means_a_new_session(self):
+        def with_elapsed(cars, el):
+            sn = snap(cars)
+            sn.session.elapsed_s = el
+            return sn
+        self.r.update(with_elapsed([self.a, self.b], 900.0))
+        out = self.r.update(with_elapsed([self.a], 20.0))  # o relógio voltou: partida nova
+        self.assertEqual(len(out.cars), 1)
+        self.r.update(with_elapsed([self.a, self.b], 100.0))
+        out = self.r.update(with_elapsed([self.a], 110.0))  # relógio normal: Beto vira fantasma
+        self.assertEqual(len(out.cars), 2)
+
+    def test_standings_can_hide_drivers_who_left(self):
+        self.r.update(snap([self.a, self.b, self.c], player_idx=2))
+        out = self.r.update(snap([self.a, self.c], player_idx=1))
+        shown = build_standings(out, StandingsOptions())
+        names = lambda v: [r.name for g in v.groups for r in g.rows]
+        self.assertIn("Beto", names(shown))
+        hidden = build_standings(out, StandingsOptions(show_left=False))
+        self.assertNotIn("Beto", names(hidden))
+
     def test_lmu_indices_that_slide_do_not_create_false_ghosts(self):
         a, b, c = mk(0, "Ana", 1, number="10"), mk(1, "Beto", 2, number="11"), mk(2, "Caco", 3, number="12", player=True)
         self.r.update(snap([a, b, c]))

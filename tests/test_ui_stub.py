@@ -1280,6 +1280,65 @@ class TestUiWithStub(unittest.TestCase):
         for idx, delta in ir_deltas(s.cars).items():  # variação projetada de iRating em cada pílula
             self.assertIn(str(abs(delta)), t)
 
+    def test_hotfix_relative_hides_irating_and_can_keep_a_fixed_size(self):
+        T4 = self._rel_helpers()
+        s = T4.rel_snap(irating=2200, license_class="A", license_sr=3.4, others=[
+            {"idx": 1, "pct": 0.52, "driver_name": "Ana Silva", "irating": 2500, "license_class": "B", "license_sr": 4.6}])
+        win = self.modules.create_module("relative")
+        win.snapshot = s
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertIn("2.5k", self._texts(p))
+        win.options = {"show_irating": False}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        t = self._texts(p)
+        self.assertNotIn("2.5k", t)
+        self.assertNotIn("2.2k", t)
+        self.assertIn("4.6", t)  # o SR continua
+        # adaptar ligado (padrão): o painel só tem as linhas dos carros que existem; desligado: tamanho fixo (3 + eu + 3)
+        win.options = {}
+        _, h_adapt = win.layout_size(650.0, 10000.0)
+        win.options = {"adapt": False}
+        _, h_fixed = win.layout_size(650.0, 10000.0)
+        self.assertGreater(h_fixed, h_adapt)
+        self.assertAlmostEqual(h_fixed, win.design_size()[1])
+        p = MagicMock(); win.paint_content(p, *win.design_size())  # desenha sem erro, com a linha do piloto no mesmo lugar
+        self.assertIn("Eu", self._texts(p))
+
+    def test_hotfix_relative_compact_look(self):
+        from kerbhud.core.layout import design_size, refit_size
+        from kerbhud.core.relative import COMPACT_W, DESIGN_W
+        T4 = self._rel_helpers()
+        s = T4.rel_snap(irating=2200, license_class="A", license_sr=3.4, others=[
+            {"idx": 1, "pct": 0.52, "driver_name": "Guilherme Albuquerque", "irating": 6400, "license_class": "A", "license_sr": 2.2}])
+        win = self.modules.create_module("relative")
+        win.snapshot = s
+        self.assertEqual(design_size("relative", {})[0], DESIGN_W)
+        self.assertEqual(design_size("relative", {"compact": True})[0], COMPACT_W)
+        win.options = {"compact": True}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        t = self._texts(p)
+        self.assertIn("6.4k", t)
+        self.assertIn("2.2", [x.split()[-1] for x in t if isinstance(x, str) and x.startswith("A ")] or t)  # pílula única "A 2.2"
+        p.fontMetrics.return_value.elidedText.assert_called()  # nome cortado com …
+        # ligar o compacto estreita a janela mantendo a escala (o texto não muda de tamanho)
+        new = refit_size("relative", {}, {"compact": True}, 650.0, 280.0, 1.0)
+        self.assertAlmostEqual(new[0], COMPACT_W)
+
+    def test_hotfix_iracing_blue_flag_has_a_yellow_stripe_only_there(self):
+        from kerbhud.core.digflag import DigFlagTracker, blue_stripe
+        from kerbhud.core.model import SessionState, Sim, Snapshot
+        self.assertTrue(blue_stripe(5, 5) and blue_stripe(5, 6) and not blue_stripe(0, 9))
+        mk = lambda sim: Snapshot(sim=sim, connected=True, session=SessionState(flags=["blue"]))
+        self.assertEqual(DigFlagTracker().update(mk(Sim.IRACING)).sim, Sim.IRACING)
+        self.assertEqual(DigFlagTracker().update(mk(Sim.LMU)).sim, Sim.LMU)
+        win = self.modules.create_module("digflag")
+        for sim in (Sim.IRACING, Sim.LMU):
+            win.update_snapshot(mk(sim))
+            win._alpha = 1.0
+            win._shown = win._view
+            p = MagicMock(); win.paint_content(p, 240.0, 240.0)
+            self.assertTrue(p.drawEllipse.called)
+
     def test_unrecognized_cars_are_noted_for_the_missing_logos_list(self):
         from kerbhud.ui.context import ModuleContext
         logos = self.FakeLogos()

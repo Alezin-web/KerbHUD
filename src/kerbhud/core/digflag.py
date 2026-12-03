@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from .model import FLAG_PRIORITY, Snapshot
+from .model import FLAG_PRIORITY, Sim, Snapshot
 
 GREEN_SHOW_S = 6.0
 
@@ -37,6 +37,14 @@ FLAG_LED = {"red": "#ff2a2a", "black": "#f4f4f5", "disqualify": "#ff2a2a", "repa
             "green": "#25e06a"}
 DEBRIS_STRIPE = "#ff2a2a"  # detritos: amarelo com listras vermelhas na diagonal
 STRIPE_WIDTH = 2           # largura da listra, em LEDs
+
+
+BLUE_STRIPE = "#ffd400"  # iRacing: a bandeira azul tem uma faixa amarela na diagonal, passando pelo meio
+
+
+def blue_stripe(gx: int, gy: int) -> bool:
+    """True se o LED (gx, gy) cai na faixa amarela da bandeira azul do iRacing (diagonal central, 3 LEDs de largura)."""
+    return abs(gx - gy) <= 1
 
 
 def debris_stripe(gx: int, gy: int) -> bool:
@@ -77,6 +85,7 @@ def led_pattern(text: str) -> list[list[int]]:
 class FlagView:
     primary: Optional[str] = None
     others: list[str] = field(default_factory=list)  # as outras ativas, da mais para a menos importante
+    sim: Sim = Sim.NONE  # simulador de origem (a bandeira azul do iRacing tem faixa amarela)
 
     @property
     def active(self) -> bool:
@@ -101,4 +110,4 @@ class DigFlagTracker:
                 flags.remove("green")
         else:
             self._green_since = None
-        return FlagView(primary=flags[0], others=flags[1:]) if flags else FlagView()
+        return FlagView(primary=flags[0], others=flags[1:], sim=snap.sim) if flags else FlagView()

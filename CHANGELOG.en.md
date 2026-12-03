@@ -1,3 +1,15 @@
+## 0.19.1
+
+**Fixes**
+* **Standings (LMU): drivers from old matches no longer stay in the list.** When you moved to another match on the same track, those from the previous one (dimmed, with their last lap) kept showing. The list is now cleared when the session clock goes back in time or when none of the old rivals is still there.
+* **New option in Config, Standings:** "Show drivers who left the session (dimmed, with their last lap)". On (default) keeps the usual behaviour; off, anyone who leaves the server disappears from the list immediately.
+* **Relative: "Show iRating" now works.** The option existed but hid nothing; when unchecked, the iRating pill (with the ▲/▼ change) disappears from every row.
+* **Relative: new option "Fit the panel to the number of drivers".** On (default, as it always was), the panel only has rows for the cars that exist. Off, it keeps a fixed size (ahead + you + behind) and your car stays on the same row, with the empty places left blank.
+* **DigFlag (iRacing only): the blue flag now has the yellow stripe running diagonally through the middle**, like the simulator's. In LMU it stays all blue.
+* **Relative: name format** (Settings, Relative, "Driver name"): full (Alex Emanuel), first initial (A. Emanuel) or last initial (Alex E.), so names need not be cut with "…" in the compact look.
+* **Relative: new compact/narrow look** (Config, Relative: "Compact look"). The design width drops from 650 to 470: names cut short with "…", license in a single pill ("A 2.2"), iRating without the change and tighter columns. Turning it on narrows the window by itself, keeping the text size.
+
+
 ## 0.19.0
 
 ![What's new in 0.19](novidades-0.19.0.png)

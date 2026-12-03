@@ -50,6 +50,9 @@ class RelativeOptions:
     show_lap: bool = True  # volta atual/total no rodapé
     show_sr: bool = True  # SR (safety rating / licença no iRacing, Safety Rank no LMU)
     show_dr: bool = True  # DR (Driver Rank do LMU)
+    compact: bool = False  # visual compacto/estreito: menos largura, nomes cortados com …, licença numa pílula só
+    name_format: str = "full"  # nome do piloto: full "Alex Emanuel" | initial_first "A. Emanuel" | initial_last "Alex E."
+    adapt: bool = True  # o painel se ajusta à quantidade de pilotos (sem linhas em branco); desligado: tamanho fixo (à frente + eu + atrás)
 
     @property
     def show_footer(self) -> bool:
@@ -74,17 +77,36 @@ def get_relative_options(options: dict) -> RelativeOptions:
     return RelativeOptions(_int("ahead", DEFAULT_AHEAD), _int("behind", DEFAULT_BEHIND), fight,
                            o.get("show_irating", True) is not False, o.get("animations", True) is not False,
                            o.get("show_race_time", True) is not False, o.get("show_lap", True) is not False,
-                           o.get("show_sr", True) is not False, o.get("show_dr", True) is not False)
+                           o.get("show_sr", True) is not False, o.get("show_dr", True) is not False,
+                           o.get("compact", False) is True,
+                           o.get("name_format", "full") if o.get("name_format", "full") in NAME_FORMATS else "full",
+                           o.get("adapt", True) is not False)
+
+
+NAME_FORMATS = ("full", "initial_first", "initial_last")
+
+
+def format_driver_name(name: str, fmt: str) -> str:
+    """Formata o nome do piloto: "Alex Emanuel" (full), "A. Emanuel" (initial_first) ou "Alex E." (initial_last).
+    Usa o primeiro nome e o último sobrenome; nome de uma palavra só fica como está."""
+    parts = (name or "").split()
+    if fmt not in ("initial_first", "initial_last") or len(parts) < 2:
+        return name
+    first, last = parts[0], parts[-1]
+    if fmt == "initial_first":
+        return f"{first[0].upper()}. {last}"
+    return f"{first} {last[0].upper()}."
 
 
 # ---- geometria do módulo ------------------------------------------------- #
 HEADER_H, ROW_H, FOOTER_H, DESIGN_W = 36.0, 30.0, 34.0, 650.0
+COMPACT_W = 470.0  # largura de projeto do visual compacto
 NAME_FONT_PX = 18.0  # tamanho do nome do piloto (referência de legibilidade)
 
 
 def relative_design_size(options: dict) -> tuple[float, float]:
     o = get_relative_options(options)
-    return DESIGN_W, HEADER_H + (o.ahead + 1 + o.behind) * ROW_H + (FOOTER_H if o.show_footer else 0.0)
+    return (COMPACT_W if o.compact else DESIGN_W), HEADER_H + (o.ahead + 1 + o.behind) * ROW_H + (FOOTER_H if o.show_footer else 0.0)
 
 
 # ---- modelo -------------------------------------------------------------- #
