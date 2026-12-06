@@ -1349,6 +1349,23 @@ class TestUiWithStub(unittest.TestCase):
         self.assertEqual(get_standings_options({"ir_style": "x"}).ir_style, "arrows")
         self.assertEqual(get_standings_options({"ir_style": "tinted"}).ir_style, "tinted")
 
+    def test_irating_animation_rolls_and_pulses_in_relative(self):
+        T4 = self._rel_helpers()
+        win = self.modules.create_module("relative")
+        s = T4.rel_snap(irating=2200, license_class="A", license_sr=3.4, others=[
+            {"idx": 1, "pct": 0.52, "driver_name": "Fulano", "irating": 6400, "license_class": "A", "license_sr": 2.2}])
+        win.snapshot = s
+        win._current_view()
+        win._irdelta.update({1: 30}, 0.0)
+        win._irdelta.update({1: 42}, 0.1)  # a projeção mudou: pulso + número rolando
+        self.assertGreater(win._irdelta.pulse(1, 0.1)[0], 0.5)
+        p = MagicMock(); win.paint_content(p, *win.design_size())  # desenha sem erro com a animação ativa
+        win.options = {"ir_anim": False}
+        win.snapshot = T4.rel_snap(irating=2200, license_class="A", license_sr=3.4, others=[])
+        win._view_snap = None
+        win._current_view()
+        self.assertEqual(win._irdelta.value(1, 7), 7)  # animação desligada: sem estado
+
     def test_hotfix_iracing_blue_flag_has_a_yellow_stripe_only_there(self):
         from kerbhud.core.digflag import DigFlagTracker, blue_stripe
         from kerbhud.core.model import SessionState, Sim, Snapshot

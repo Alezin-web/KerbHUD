@@ -104,6 +104,7 @@ class StandingsOptions:
     ir_style: str = "arrows"  # variação projetada de iRating: "arrows" (▲/▼) | "tinted" (pílula verde/vermelha com +36 / -50)
     class_sof: bool = False  # SOF de cada classe no cabeçalho da classe (iRacing)
     show_left: bool = True  # pilotos que SAÍRAM da sessão continuam na lista, apagados (OUT); desligado: somem (o piloto local fica)
+    ir_anim: bool = True  # anima a variação projetada de iRating (número rola até o valor novo + pulso verde/vermelho)
 
     @property
     def header_factor(self) -> float:
@@ -154,7 +155,8 @@ def get_standings_options(options: dict) -> StandingsOptions:
                             o.get("show_sr", False) is True,
                             o.get("ir_style") if o.get("ir_style") in IR_STYLES else "arrows",
                             o.get("class_sof", False) is True,
-                            o.get("show_left", True) is not False)
+                            o.get("show_left", True) is not False,
+                            o.get("ir_anim", True) is not False)
 
 
 def sanitize_order(raw) -> tuple:
@@ -262,7 +264,7 @@ class StandingsRow:
     energy_pct: Optional[float]
     status_tag: str  # "", PIT, OUT, DSQ, FIN, GAR
     is_player: bool
-    dim: str  # "none" | "other_class" | "pit" | "out"
+    dim: str  # "none" | "other_class" | "pit" | "left" | "out"
     best_flag: str  # "" | "class"  (melhor volta da classe)
     badge: Optional[str] = None  # selo de contato (LMU) do piloto; aparece onde ficaria a bandeira
     last_gain: Optional[float] = None  # última volta menos a melhor que o carro tinha ANTES dela (s; negativo = melhorou)
@@ -538,7 +540,9 @@ def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optiona
                 if prev is not None and prev.best_lap and c.best_lap and c.best_lap >= prev.best_lap:
                     inter = format_gap(c.best_lap - prev.best_lap)
             flag = "class" if (c.best_lap and ref_best is not None and abs(c.best_lap - ref_best) < 1e-9) else ""
-            if c.status in (CarStatus.OUT, CarStatus.DISQUALIFIED, CarStatus.GARAGE) or not c.in_session:
+            if c.status == CarStatus.FINISHED and not c.in_session:
+                dim = "left"  # terminou e já saiu (iRacing, fim da corrida): apagado, mas menos que quem abandonou
+            elif c.status in (CarStatus.OUT, CarStatus.DISQUALIFIED, CarStatus.GARAGE) or not c.in_session:
                 dim = "out"  # fora da pista ou fora da sessão: linha apagada
             elif c.status == CarStatus.PITS:
                 dim = "pit"

@@ -55,6 +55,7 @@ class RelativeOptions:
     name_format: str = "full"  # nome do piloto: full "Alex Emanuel" | initial_first "A. Emanuel" | initial_last "Alex E."
     ir_style: str = "arrows"  # variação projetada de iRating: "arrows" (▲/▼) | "tinted" (pílula verde/vermelha com +36 / -50)
     adapt: bool = True  # o painel se ajusta à quantidade de pilotos (sem linhas em branco); desligado: tamanho fixo (à frente + eu + atrás)
+    ir_anim: bool = True  # anima a variação projetada de iRating (número rola até o valor novo + pulso verde/vermelho)
 
     @property
     def show_footer(self) -> bool:
@@ -83,7 +84,8 @@ def get_relative_options(options: dict) -> RelativeOptions:
                            o.get("compact", False) is True,
                            o.get("name_format", "full") if o.get("name_format", "full") in NAME_FORMATS else "full",
                            o.get("ir_style") if o.get("ir_style") in IR_STYLES else "arrows",
-                           o.get("adapt", True) is not False)
+                           o.get("adapt", True) is not False,
+                           o.get("ir_anim", True) is not False)
 
 
 NAME_FORMATS = ("full", "initial_first", "initial_last")
@@ -127,6 +129,7 @@ class RelativeEntry:
     same_class: bool
     faster_class: bool
     in_pit: bool
+    finished_left: bool = False  # terminou a corrida e já saiu (iRacing): apagado, mas menos que quem abandonou
     present: bool = True  # False: carro fora da pista/da sessão, mostrado apagado e sem tempo (dado antigo)
 
     @property
@@ -252,7 +255,8 @@ class RelativeTracker:
     def _absent(c: CarState, d: float, side: str, me: CarState) -> RelativeEntry:
         """Carro fora da pista ou da sessão: sem tempo, sem tendência, sem disputa; só presença apagada."""
         return RelativeEntry(c, side, d, None, None, 0, None, STATE_NEUTRAL, False, c.class_name == me.class_name,
-                             False, False, present=False)
+                             False, False, present=False,
+                             finished_left=c.status == CarStatus.FINISHED)
 
     def _stable_lap_diff(self, idx: int, raw: int) -> int:
         stable, cand, count = self._lap.get(idx, (raw, raw, LAP_DIFF_CONFIRM))

@@ -11,6 +11,7 @@ from ..core.animation import RowAnim, SlotAnimator
 from ..core.classes import class_style, license_color
 from ..core.incidents import IncidentCounter
 from ..core.irating import format_ir
+from ..core.irdeltaanim import IrDeltaAnimator
 from ..core.model import CarState
 from ..core.relative import (COMPACT_W, format_driver_name, DESIGN_W, FOOTER_H, HEADER_H, NAME_FONT_PX, ROW_H, STATE_ALERT, STATE_DANGER, STATE_FAVORABLE,
                              RelativeEntry, RelativeTracker, RelativeView, get_relative_options)
@@ -58,6 +59,7 @@ class RelativeModule(ModuleWindow):
         self._view = RelativeView()
         self._view_snap = None
         self._anim = SlotAnimator()
+        self._irdelta = IrDeltaAnimator()  # rolagem + pulso do ganho/perda de iRating
         self._incidents = IncidentCounter()
         self._clock = time.monotonic  # injetável nos testes
 
@@ -71,10 +73,15 @@ class RelativeModule(ModuleWindow):
         if snap is None or not snap.connected:
             self._tracker.reset()
             self._anim.reset()
+            self._irdelta.reset()
             self._view, self._view_snap = RelativeView(message="Aguardando dados"), snap
         elif snap is not self._view_snap:  # só recalcula quando chega snapshot novo
             self._view = self._tracker.update(snap, get_relative_options(self.options))
             self._view_snap = snap
+            if get_relative_options(self.options).ir_anim:
+                self._irdelta.update(self._view.ir_deltas, time.monotonic())
+            else:
+                self._irdelta.reset()
         return self._view
 
     @staticmethod
@@ -253,9 +260,11 @@ class RelativeModule(ModuleWindow):
                 icons.pill(p, QRectF(g.lic_x + 48, y + 4, 28, ROW_H - 8), color, car.license_class, px=17, radius=3)
         if car.irating is not None and show_irating:  # pílula branca com iRating e variação projetada
             rect = QRectF(g.ir_x, y + 4, g.ir_w, ROW_H - 8)
-            real_delta = view.ir_deltas.get(car.idx)
+            real_delta = self._irdelta.value(car.idx, view.ir_deltas.get(car.idx))  # em rolagem (animação ligada)
+            pulse = self._irdelta.pulse(car.idx, time.monotonic())
             if get_relative_options(self.options).ir_style == "tinted":  # pílula verde/vermelha com +36 / -50
                 icons.ir_tinted(p, rect, format_ir(car.irating), real_delta, px=17, show_value=not g.compact)
+                icons.ir_pulse(p, rect, *pulse)
                 return
             icons.pill(p, rect, "#f4f4f5", "", radius=3)
             p.setPen(QColor("#111111"))
@@ -271,6 +280,7 @@ class RelativeModule(ModuleWindow):
                 p.setFont(make_font(15, True))
                 p.drawText(QRectF(g.ir_x + 78, y + 4, g.ir_w - 80, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter,
                            str(abs(delta)))
+            icons.ir_pulse(p, rect, *pulse)
 
     def _me_row(self, p: QPainter, w: float, y: float, view: RelativeView) -> None:
         me = view.me
@@ -312,7 +322,7 @@ class RelativeModule(ModuleWindow):
     def _entry_row(self, p: QPainter, w: float, y: float, e: RelativeEntry, view: RelativeView, k: int,
                    pulse: float, an: RowAnim) -> None:
         base = self.opacity
-        dim = 0.4 if not e.present else (0.6 if e.in_pit else (1.0 if e.same_class else 0.85))  # ausente: bem apagado
+        dim = (0.6 if e.finished_left else 0.4) if not e.present else (0.6 if e.in_pit else (1.0 if e.same_class else 0.85))  # ausente: bem apagado
         p.setOpacity(base * dim * an.alpha * an.content_alpha)
         bg = QColor(theme.PANEL_ALT)
         bg.setAlphaF(0.78 if k % 2 == 0 else 0.5)

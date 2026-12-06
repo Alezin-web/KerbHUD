@@ -1,3 +1,11 @@
+## 0.19.4
+
+**New**
+* **Animated iRating gain/loss** (Standings and Relative; option "Animate the iRating gain/loss", on by default). When the projection changes (e.g. +30 becomes +42), the number rolls to the new value and the pill pulses green (up) or red (down).
+
+**Fixes**
+* **iRacing: the result no longer changes when the race ends and drivers leave.** After the chequered flag, cars going to the pits, the garage or disconnecting made Standings and Relative "adapt" and moved everyone behind up a position. Now, once the race is over, the game's official classification is used, and whoever leaves the track or the list stays where they were, with the FIN status and a dimmed row (60%).
+
 ## 0.19.3
 
 **New**

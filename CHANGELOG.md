@@ -1,3 +1,11 @@
+## 0.19.4
+
+**Novidades**
+* **iRating: ganho/perda animados** (Standings e Relative; opção "Animar o ganho/perda de iRating", ligada por padrão). Quando a projeção muda (ex.: +30 vira +42), o número rola até o valor novo e a pílula dá um pulso verde (subiu) ou vermelho (caiu).
+
+**Correções**
+* **iRacing: o resultado não muda mais quando a corrida termina e os pilotos saem.** Depois da bandeirada, quem ia para os boxes, garagem ou desconectava fazia o Standings e o Relative "se adaptarem" e as posições de quem estava atrás subirem. Agora, ao fim da corrida, vale a classificação oficial do jogo, e quem sai da pista ou da lista fica no lugar em que estava, com o status FIN e a linha apagada (60%).
+
 ## 0.19.3
 
 **Novidades**

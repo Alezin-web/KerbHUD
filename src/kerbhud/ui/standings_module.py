@@ -25,6 +25,7 @@ from ..core.standings import (FOOTER_H, IR_DELTA_W, SR_W, WIDTHS, INFO_BADGE_R, 
                               columns_width, fit_columns, fit_rows, get_standings_options, select_lines_by_counts, NrgTracker, LapGainTracker)
 from ..core.i18n import tr
 from ..core.irating import format_ir
+from ..core.irdeltaanim import IrDeltaAnimator
 from . import icons, theme
 from .module_base import ModuleWindow, fit_font, make_font
 
@@ -32,7 +33,7 @@ _ALIGN = {"left": Qt.AlignLeft | Qt.AlignVCenter, "right": Qt.AlignRight | Qt.Al
           "center": Qt.AlignCenter}
 _TITLES = {"delta": "", "tire": "Tire", "laps": "Laps", "int": "Int", "gap": "Gap", "best": "Fastest",
            "last": "Last", "lastdiff": "Δ Last", "nrg": "NRG"}
-_DIM = {"none": 1.0, "other_class": 0.66, "pit": 0.78, "out": 0.40}
+_DIM = {"none": 1.0, "other_class": 0.66, "pit": 0.78, "left": 0.60, "out": 0.40}
 _TAG_BG = {"PIT": theme.YELLOW, "OUT": "#5a5a63", "GAR": "#5a5a63", "DSQ": theme.RED, "FIN": theme.WHITE}
 LOGO_SIZE = 30.0  # logos das marcas: bem visíveis dentro da linha de 30
 FLAG_W, FLAG_H = 28.0, 19.0
@@ -64,6 +65,7 @@ class StandingsModule(ModuleWindow):
         super().__init__(spec, ctx)
         self._grid = StartGridTracker()
         self._anim = SlotAnimator()
+        self._irdelta = IrDeltaAnimator()  # rolagem + pulso do ganho/perda de iRating
         self._clock = time.monotonic  # injetável nos testes
         self._prep: Optional[_Prep] = None
         self._prep_snap = None
@@ -87,9 +89,14 @@ class StandingsModule(ModuleWindow):
             self._anim.reset()
             self._nrg.reset()
             self._gain.reset()
+            self._irdelta.reset()
             prep = _Prep(opts, cols, message="SEM DADOS")
         else:
             view = build_standings(snap, opts, self._grid.update(snap), self.ctx.flag_resolver, self._gain.update(snap))
+            if opts.ir_anim:
+                self._irdelta.update({r.car.idx: r.ir_delta for r in view.rows if r.ir_delta is not None}, self._clock())
+            else:
+                self._irdelta.reset()
             if view.hidden:
                 self._anim.reset()
                 prep = _Prep(opts, cols, view, message=tr("Aparece quando alguém fizer um tempo de volta"), hidden=True)
@@ -354,9 +361,11 @@ class StandingsModule(ModuleWindow):
             if row.irating_text:
                 show_d = row.ir_delta is not None and c.w >= WIDTHS["license"] + IR_DELTA_W + sh - 0.5  # coluna alargada = opção ligada
                 pw = 66 + (IR_DELTA_W if show_d else 0)
+                shown = self._irdelta.value(row.car.idx, row.ir_delta) if show_d else None  # número em rolagem
+                pulse = self._irdelta.pulse(row.car.idx, self._clock()) if show_d else (0.0, 0)
+                pill_rect = QRectF(c.x + 33 + sh, y + 4, pw, ROW_H - 8)
                 if o.ir_style == "tinted":  # pílula verde/vermelha com o valor assinado (+36 / -50)
-                    icons.ir_tinted(p, QRectF(c.x + 33 + sh, y + 4, pw, ROW_H - 8), row.irating_text,
-                                    row.ir_delta if show_d else None, px=16)
+                    icons.ir_tinted(p, pill_rect, row.irating_text, shown, px=16)
                 else:
                     icons.pill(p, QRectF(c.x + 33 + sh, y + 4, pw, ROW_H - 8), "#f4f4f5",
                                "" if show_d else row.irating_text, fg="#111111", px=16, radius=3)
@@ -364,13 +373,14 @@ class StandingsModule(ModuleWindow):
                         p.setPen(QColor("#111111"))
                         p.setFont(make_font(16, True))
                         p.drawText(QRectF(c.x + 39 + sh, y + 4, 56, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter, row.irating_text)
-                        good = row.ir_delta >= 0  # variação projetada (estimativa), como no Relative
+                        good = shown >= 0  # variação projetada (estimativa), como no Relative
                         col = "#14a24d" if good else "#d63a3f"
                         icons.triangle(p, c.x + 33 + sh + 66 - 2, cy, good, col, 5.0)
                         p.setPen(QColor(col))
                         p.setFont(make_font(14, True))
                         p.drawText(QRectF(c.x + 33 + sh + 66 + 5, y + 4, IR_DELTA_W - 6, ROW_H - 8),
-                                   Qt.AlignLeft | Qt.AlignVCenter, str(abs(row.ir_delta)))
+                                   Qt.AlignLeft | Qt.AlignVCenter, str(abs(shown)))
+                icons.ir_pulse(p, pill_rect, *pulse)
         elif key == "brand":
             logos = self.ctx.logos
             if row.brand is not None:  # logo REAL da marca (nada é desenhado se o arquivo não existir)

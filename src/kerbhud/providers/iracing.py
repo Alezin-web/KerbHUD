@@ -36,6 +36,7 @@ from ..core.flags import country_code
 from ..core.laptiming import LapRaw, LapTimer
 from ..core.livegap import live_gaps
 from ..core.liveorder import LiveOrder
+from ..core.racefreeze import RaceEndFreeze
 from ..core.log import get_logger
 from ..core.textfmt import is_race
 from .base import Provider, ProviderDisconnected
@@ -121,6 +122,7 @@ class IRacingProvider(Provider):
         self._invert_clutch = invert_clutch
         self._live_positions = live_positions  # corrida: ordem pela posição na pista, não pela oficial (que só muda na linha)
         self._live_order = LiveOrder()
+        self._freeze = RaceEndFreeze()  # fim da corrida: a classificação não muda enquanto os pilotos saem
         self._lap_timer = LapTimer()
 
     # ------------------------------------------------------------------ #
@@ -160,6 +162,7 @@ class IRacingProvider(Provider):
         self._drivers = {}
         self._dead_reckoning.reset()
         self._live_order.reset()
+        self._freeze.reset()
         self._lap_timer.reset()
 
     # ------------------------------------------------------------------ #
@@ -290,7 +293,9 @@ class IRacingProvider(Provider):
         )
 
         player_idx = as_int(dinfo.get("DriverCarIdx"))
-        cars = self._cars(buf, player_idx, live=self._live_positions and is_race(session_type))
+        race_over = is_race(session_type) and (as_int(g("SessionState"), 0) or 0) >= 5  # 5 = bandeirada, 6 = arrefecimento
+        cars = self._cars(buf, player_idx, live=self._live_positions and is_race(session_type) and not race_over)
+        cars = self._freeze.apply(cars, race_over) if is_race(session_type) else cars
         caps = {CAP_STANDINGS, CAP_BEST_LAST_LAP, CAP_CLASS, CAP_TRACKMAP_PCT, CAP_CAR_NUMBER,
                 CAP_CAR_MODEL, CAP_PROFILE_IRATING, CAP_PROFILE_LICENSE}
         if any(c.gap_leader is not None for c in cars):

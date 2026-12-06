@@ -251,6 +251,7 @@ TRANSLATIONS: dict[str, str] = {
     "Mostrar quem saiu da sessão (apagado, com a última volta)": "Show drivers who left the session (dimmed, with their last lap)",
     "Ajustar o painel à quantidade de pilotos (desligado: tamanho fixo)": "Fit the panel to the number of drivers (off: fixed size)",
     "Geral": "General",
+    "Animar o ganho/perda de iRating (número e pulso)": "Animate the iRating gain/loss (number and pulse)",
     "iRating: visual do ganho/perda": "iRating: look of the gain/loss",
     "Setas (▲/▼ e o valor)": "Arrows (▲/▼ and the value)",
     "Pílula colorida (+36 / -50, verde ou vermelha)": "Coloured pill (+36 / -50, green or red)",

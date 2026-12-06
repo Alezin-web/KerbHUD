@@ -51,6 +51,19 @@ def pill(p: QPainter, rect: QRectF, bg: str, text: str, fg: Optional[str] = None
         p.drawText(rect, Qt.AlignCenter, text)
 
 
+def ir_pulse(p: QPainter, rect: QRectF, strength: float, direction: int) -> None:
+    """Pulso de cor sobre a pílula do iRating quando a projeção muda: verde se subiu, vermelho se caiu; some sozinho."""
+    if strength <= 0 or not direction:
+        return
+    col = QColor("#4be08a" if direction > 0 else "#ff6b70")
+    col.setAlphaF(min(1.0, strength) * 0.55)
+    p.save()
+    p.setPen(Qt.NoPen)
+    p.setBrush(col)
+    p.drawRoundedRect(rect, 3, 3)
+    p.restore()
+
+
 def ir_tinted(p: QPainter, rect: QRectF, ir_text: str, delta: Optional[int], px: int = 16, show_value: bool = True) -> None:
     """Pílula do iRating no visual "colorida": fundo verde/vermelho conforme o ganho/perda projetado, o iRating em branco
     à esquerda e a variação assinada (+36 / -50) à direita. Sem projeção (ou `show_value` falso) fica só o tom do fundo."""

@@ -64,9 +64,11 @@ class TestLiveOrder(unittest.TestCase):
 
 
 class TestIRacingLivePositions(unittest.TestCase):
-    def snap(self, session_num=0, live=True):
+    def snap(self, session_num=0, live=True, state=None):
         vals = ir_values()
         vals["SessionNum"] = session_num
+        if state is not None:
+            vals["SessionState"] = state
         vals["CarIdxLapDistPct"][3] = 0.70  # o carro 3 passou o 4 na pista; a posição oficial ainda não mudou
         p = IRacingProvider(opener=lambda: BytesMapping(make_iracing_memory(values=vals)), live_positions=live)
         p.connect()
@@ -81,6 +83,10 @@ class TestIRacingLivePositions(unittest.TestCase):
 
     def test_option_off_keeps_the_official_position(self):
         s = self.snap(live=False)
+        self.assertEqual((self.pos(s)[3], self.pos(s)[4]), (2, 1))
+
+    def test_after_the_checkered_flag_the_official_result_is_used(self):
+        s = self.snap(state=5)  # bandeirada: o resultado oficial do jogo, não mais a ordem na pista (carros saindo)
         self.assertEqual((self.pos(s)[3], self.pos(s)[4]), (2, 1))
 
     def test_practice_keeps_the_official_position(self):

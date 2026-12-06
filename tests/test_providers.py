@@ -245,7 +245,7 @@ class TestLmu(unittest.TestCase):
 
 # --------------------------------------------------------------------------- #
 IR_VARS = [  # nome, tipo irsdk, count
-    ("SessionNum", 2, 1), ("SessionTimeRemain", 5, 1), ("SessionTimeTotal", 5, 1), ("IsOnTrack", 1, 1), ("IsInGarage", 1, 1), ("IsReplayPlaying", 1, 1),
+    ("SessionNum", 2, 1), ("SessionState", 2, 1), ("SessionTimeRemain", 5, 1), ("SessionTimeTotal", 5, 1), ("IsOnTrack", 1, 1), ("IsInGarage", 1, 1), ("IsReplayPlaying", 1, 1),
     ("FuelLevel", 4, 1), ("FuelLevelPct", 4, 1), ("PitRepairLeft", 4, 1), ("PitOptRepairLeft", 4, 1),
     ("PlayerCarTowTime", 4, 1), ("Lat", 5, 1), ("Lon", 5, 1),
     ("SessionFlags", 3, 1), ("CarLeftRight", 2, 1),
@@ -321,7 +321,7 @@ def ir_values():
     tire = [-1] * 64
     tire[3], tire[4] = 0, 1
     return {
-        "SessionNum": 0, "SessionTimeRemain": 1800.0, "SessionTimeTotal": 2700.0, "IsOnTrack": True, "IsInGarage": False, "IsReplayPlaying": False,
+        "SessionNum": 0, "SessionState": 4, "SessionTimeRemain": 1800.0, "SessionTimeTotal": 2700.0, "IsOnTrack": True, "IsInGarage": False, "IsReplayPlaying": False,
         "FuelLevel": 30.0, "FuelLevelPct": 0.5, "PitRepairLeft": 12.5, "PitOptRepairLeft": 4.0, "PlayerCarTowTime": 0.0,
         "Lat": -23.5, "Lon": -46.6, "SessionFlags": 0x8 | 0x20 | 0x4, "CarLeftRight": 4,
         **{f"{w}{k}": v for w, base in (("LF", 80.0), ("RF", 90.0), ("LR", 70.0), ("RR", 100.0)) for k, v in
