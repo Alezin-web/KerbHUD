@@ -22,6 +22,7 @@ from typing import Optional
 
 from .model import CarState, CarStatus, Snapshot
 from .sessioninfo import SessionBar, build_session_bar
+from .irating import IR_STYLES
 from .standings import ir_deltas
 from .textfmt import is_race
 
@@ -52,6 +53,7 @@ class RelativeOptions:
     show_dr: bool = True  # DR (Driver Rank do LMU)
     compact: bool = False  # visual compacto/estreito: menos largura, nomes cortados com …, licença numa pílula só
     name_format: str = "full"  # nome do piloto: full "Alex Emanuel" | initial_first "A. Emanuel" | initial_last "Alex E."
+    ir_style: str = "arrows"  # variação projetada de iRating: "arrows" (▲/▼) | "tinted" (pílula verde/vermelha com +36 / -50)
     adapt: bool = True  # o painel se ajusta à quantidade de pilotos (sem linhas em branco); desligado: tamanho fixo (à frente + eu + atrás)
 
     @property
@@ -80,6 +82,7 @@ def get_relative_options(options: dict) -> RelativeOptions:
                            o.get("show_sr", True) is not False, o.get("show_dr", True) is not False,
                            o.get("compact", False) is True,
                            o.get("name_format", "full") if o.get("name_format", "full") in NAME_FORMATS else "full",
+                           o.get("ir_style") if o.get("ir_style") in IR_STYLES else "arrows",
                            o.get("adapt", True) is not False)
 
 

@@ -17,6 +17,18 @@ def _car(idx, last=None, best=None, tire="M", rear=None):
 
 
 class ColumnOrderTest(unittest.TestCase):
+    def test_status_is_its_own_column_after_the_name_even_in_old_saved_orders(self):
+        from kerbhud.core.standings import sanitize_order
+        self.assertEqual(sanitize_order(["pos", "num", "name", "gap"])[:4], ("pos", "num", "name", "status"))  # layout antigo
+        o = get_standings_options({"column_order": ["status", "pos", "num", "name"]})  # pessoa pôs o status onde quis
+        self.assertEqual([c.key for c in column_layout(o)][:4], ["status", "pos", "num", "name"])
+        off = get_standings_options({"columns": {"status": False}})
+        self.assertNotIn("status", [c.key for c in column_layout(off)])  # desligada: some (e o nome ganha a largura)
+        w_on = {c.key: c.w for c in column_layout(get_standings_options({}))}
+        w_off = {c.key: c.w for c in column_layout(off)}
+        self.assertEqual(w_on["name"] + w_on["status"], w_off["name"])  # a largura total do módulo não muda
+        self.assertEqual(standings_design_size({}), standings_design_size({"columns": {"status": False}}))
+
     def test_default_order_is_the_original_one(self):
         o = get_standings_options({})
         self.assertEqual(o.order, ORDER)
@@ -25,11 +37,11 @@ class ColumnOrderTest(unittest.TestCase):
 
     def test_custom_order_is_applied_without_changing_the_width(self):
         base = standings_design_size({})
-        o = get_standings_options({"column_order": ["name", "pos", "num", "last", "best"]})
+        o = get_standings_options({"column_order": ["name", "pos", "num", "status", "last", "best"]})
         keys = [c.key for c in column_layout(o)]
-        self.assertEqual(keys[:3], ["name", "pos", "num"])
+        self.assertEqual(keys[:4], ["name", "pos", "num", "status"])
         self.assertLess(keys.index("last"), keys.index("best"))
-        self.assertEqual(standings_design_size({"column_order": ["name", "pos", "num", "last", "best"]}), base)
+        self.assertEqual(standings_design_size({"column_order": ["name", "pos", "num", "status", "last", "best"]}), base)
         x = [c.x for c in column_layout(o)]
         self.assertEqual(x, sorted(x))  # sem sobreposição
 

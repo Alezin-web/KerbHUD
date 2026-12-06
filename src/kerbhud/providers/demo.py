@@ -215,6 +215,7 @@ DEMO_FEATURES: dict[str, str] = {
     "delta_setores_quanto_ficou_atras_do_melhor": "corrida",
     "standings_pneus_em_letras": "lmu",
     "standings_variacao_de_irating": "corrida",
+    "standings_irating_colorido_sr_e_sof_por_classe": "corrida",
     "slip_angle_na_telemetria_e_nos_inputs": "corrida",
     "luzes_de_economia_estimativa_de_onde_levantar": "corrida",
     "slip_angle_por_roda_so_lmu": "lmu",

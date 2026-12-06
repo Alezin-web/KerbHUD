@@ -253,12 +253,16 @@ class RelativeModule(ModuleWindow):
                 icons.pill(p, QRectF(g.lic_x + 48, y + 4, 28, ROW_H - 8), color, car.license_class, px=17, radius=3)
         if car.irating is not None and show_irating:  # pílula branca com iRating e variação projetada
             rect = QRectF(g.ir_x, y + 4, g.ir_w, ROW_H - 8)
+            real_delta = view.ir_deltas.get(car.idx)
+            if get_relative_options(self.options).ir_style == "tinted":  # pílula verde/vermelha com +36 / -50
+                icons.ir_tinted(p, rect, format_ir(car.irating), real_delta, px=17, show_value=not g.compact)
+                return
             icons.pill(p, rect, "#f4f4f5", "", radius=3)
             p.setPen(QColor("#111111"))
             p.setFont(make_font(17, True))
             p.drawText(QRectF(g.ir_x + 7, y + 4, 56, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter,
                        format_ir(car.irating))
-            delta = None if g.compact else view.ir_deltas.get(car.idx)
+            delta = None if g.compact else real_delta
             if delta is not None:
                 good = delta >= 0
                 color = "#14a24d" if good else "#d63a3f"

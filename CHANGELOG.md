@@ -1,3 +1,11 @@
+## 0.19.3
+
+**Novidades**
+* **Standings: o status (PIT, OUT, GAR, DSQ, FIN) virou uma coluna própria.** Antes ele ficava preso ao lado do nome do piloto; agora aparece em Config, Standings, aba "Colunas" ("Status"), dá para ligar/desligar e mudar de lugar em "Ordem das colunas". Por padrão continua logo depois do nome, e layouts antigos mantêm essa posição.
+* **iRating: visual do ganho/perda a escolher** (Config, Standings e Relative, "iRating: visual do ganho/perda"). "Setas" mantém o de sempre; "Pílula colorida" mostra o iRating numa pílula verde ou vermelha com o valor assinado (+36 / -50). No Relative compacto fica só o tom do fundo.
+* **Standings: opção "Mostrar o SR (pontos da licença, ex.: A 2.2)"**, desligada por padrão. No Relative a opção do SR já existia.
+* **Standings: opção "SOF de cada classe"**, desligada por padrão: mostra o SOF de cada classe no cabeçalho dela (iRacing).
+
 ## 0.19.2
 
 **Novidades**

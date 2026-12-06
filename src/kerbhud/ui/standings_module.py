@@ -18,12 +18,13 @@ from ..core import badges
 from ..core.animation import RowAnim, SlotAnimator, ease_out_cubic
 from ..core.classes import license_color, text_on
 from ..core.gridtracker import StartGridTracker
-from ..core.standings import (FOOTER_H, IR_DELTA_W, WIDTHS, INFO_BADGE_R, INFO_FONT_PX, INFO_HELMET_PX, INFO_LABEL_PX, NAME_FONT_PX, NRG_ICON_X, NRG_TEXT_X, NUM2_FONT_PX, NUM_FONT_PX, PAD_BOTTOM,
+from ..core.standings import (FOOTER_H, IR_DELTA_W, SR_W, WIDTHS, INFO_BADGE_R, INFO_FONT_PX, INFO_HELMET_PX, INFO_LABEL_PX, NAME_FONT_PX, NRG_ICON_X, NRG_TEXT_X, NUM2_FONT_PX, NUM_FONT_PX, PAD_BOTTOM,
                               ROW_H, TITLE_FONT_PX, TITLE_ROW_H, TITLE_ROW_Y, TOP_H,
                               ColumnSpec,
                               HeaderLine, StandingsOptions, StandingsRow, StandingsView, build_standings,
                               columns_width, fit_columns, fit_rows, get_standings_options, select_lines_by_counts, NrgTracker, LapGainTracker)
 from ..core.i18n import tr
+from ..core.irating import format_ir
 from . import icons, theme
 from .module_base import ModuleWindow, fit_font, make_font
 
@@ -265,6 +266,10 @@ class StandingsModule(ModuleWindow):
         p.setFont(make_font(17, True))
         p.drawText(QRectF(42, y + 4, 30, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter, str(line.count))
         p.drawText(QRectF(72, y + 4, 62, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter, line.label)
+        if line.sof:  # SOF da classe (opção), ao lado do selo
+            p.setPen(QColor(theme.WHITE))
+            p.setFont(make_font(16, True))
+            p.drawText(QRectF(146, y + 4, 110, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter, f"SOF {format_ir(line.sof)}")
         p.setOpacity(base)
 
     @staticmethod
@@ -318,19 +323,18 @@ class StandingsModule(ModuleWindow):
             elif row.badge:  # sem bandeira (LMU): o selo de contato ocupa o lugar dela
                 icons.contact_badge(p, c.x + c.w / 2, cy, row.badge, self.ctx.badges, ROW_H - 8)
         elif key == "name":
-            tag = row.status_tag
-            reserve = 38 if tag else 0
-            avail = c.w - reserve - 4
+            avail = c.w - 4
             p.save()
-            p.setClipRect(QRectF(c.x, y, c.w - reserve, ROW_H))
+            p.setClipRect(QRectF(c.x, y, c.w, ROW_H))
             p.setPen(white)
             # nome COMPLETO: sem abreviar nem cortar; se for muito longo, a fonte encolhe até caber
             p.setFont(fit_font(p, row.name, NAME_FONT_PX, avail, True))
             p.drawText(QRectF(c.x + 2, y, avail + 2, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, row.name)
             p.restore()
-            if tag:
-                icons.pill(p, QRectF(c.x + c.w - 36, y + 6, 34, ROW_H - 12), _TAG_BG.get(tag, "#5a5a63"),
-                           tag, px=12, radius=3)
+        elif key == "status":  # PIT / OUT / GAR / DSQ / FIN: coluna própria (a pessoa põe onde quiser em "Ordem das colunas")
+            if row.status_tag:
+                icons.pill(p, QRectF(c.x + (c.w - 34) / 2, y + 6, 34, ROW_H - 12), _TAG_BG.get(row.status_tag, "#5a5a63"),
+                           row.status_tag, px=12, radius=3)
         elif key == "license":
             prof = self.snapshot.profile if self.snapshot else None
             if row.is_player and not row.license_class and not row.irating_text and prof is not None:
@@ -339,25 +343,34 @@ class StandingsModule(ModuleWindow):
                     if value:
                         x += icons.rank_chip(p, x, cy, label, str(value), badges.tier_color(value), h=ROW_H - 8,
                                              px=12, compact=True) + 4
+            o = get_standings_options(self.options)
+            sh = SR_W if o.show_sr else 0.0  # com o SR ligado, a letra e o iRating deslocam para a direita
             if row.license_class:
-                icons.pill(p, QRectF(c.x + 2, y + 4, 26, ROW_H - 8), license_color(row.license_class),
+                if o.show_sr and row.license_sr_text:  # [SR][letra]: pontos da licença (como no Relative)
+                    icons.pill(p, QRectF(c.x + 2, y + 4, SR_W - 6, ROW_H - 8), icons.shade(license_color(row.license_class), 0.55),
+                               row.license_sr_text, fg=theme.WHITE, px=15, radius=3)
+                icons.pill(p, QRectF(c.x + 2 + sh, y + 4, 26, ROW_H - 8), license_color(row.license_class),
                            row.license_class, px=17, radius=3)
             if row.irating_text:
-                show_d = row.ir_delta is not None and c.w >= WIDTHS["license"] + IR_DELTA_W - 0.5  # coluna alargada = opção ligada
-                icons.pill(p, QRectF(c.x + 33, y + 4, 66 + (IR_DELTA_W if show_d else 0), ROW_H - 8), "#f4f4f5",
-                           "" if show_d else row.irating_text, fg="#111111", px=16, radius=3)
-                if show_d:
-                    p.setPen(QColor("#111111"))
-                    p.setFont(make_font(16, True))
-                    p.drawText(QRectF(c.x + 39, y + 4, 56, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter, row.irating_text)
-                if show_d:  # variação projetada (estimativa), como no Relative
-                    good = row.ir_delta >= 0
-                    col = "#14a24d" if good else "#d63a3f"
-                    icons.triangle(p, c.x + 33 + 66 - 2, cy, good, col, 5.0)
-                    p.setPen(QColor(col))
-                    p.setFont(make_font(14, True))
-                    p.drawText(QRectF(c.x + 33 + 66 + 5, y + 4, IR_DELTA_W - 6, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter,
-                               str(abs(row.ir_delta)))
+                show_d = row.ir_delta is not None and c.w >= WIDTHS["license"] + IR_DELTA_W + sh - 0.5  # coluna alargada = opção ligada
+                pw = 66 + (IR_DELTA_W if show_d else 0)
+                if o.ir_style == "tinted":  # pílula verde/vermelha com o valor assinado (+36 / -50)
+                    icons.ir_tinted(p, QRectF(c.x + 33 + sh, y + 4, pw, ROW_H - 8), row.irating_text,
+                                    row.ir_delta if show_d else None, px=16)
+                else:
+                    icons.pill(p, QRectF(c.x + 33 + sh, y + 4, pw, ROW_H - 8), "#f4f4f5",
+                               "" if show_d else row.irating_text, fg="#111111", px=16, radius=3)
+                    if show_d:
+                        p.setPen(QColor("#111111"))
+                        p.setFont(make_font(16, True))
+                        p.drawText(QRectF(c.x + 39 + sh, y + 4, 56, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter, row.irating_text)
+                        good = row.ir_delta >= 0  # variação projetada (estimativa), como no Relative
+                        col = "#14a24d" if good else "#d63a3f"
+                        icons.triangle(p, c.x + 33 + sh + 66 - 2, cy, good, col, 5.0)
+                        p.setPen(QColor(col))
+                        p.setFont(make_font(14, True))
+                        p.drawText(QRectF(c.x + 33 + sh + 66 + 5, y + 4, IR_DELTA_W - 6, ROW_H - 8),
+                                   Qt.AlignLeft | Qt.AlignVCenter, str(abs(row.ir_delta)))
         elif key == "brand":
             logos = self.ctx.logos
             if row.brand is not None:  # logo REAL da marca (nada é desenhado se o arquivo não existir)

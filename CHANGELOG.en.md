@@ -1,3 +1,11 @@
+## 0.19.3
+
+**New**
+* **Standings: the status (PIT, OUT, GAR, DSQ, FIN) is now its own column.** It used to be attached to the driver name; now it is in Config, Standings, "Columns" tab ("Status"), can be turned on/off and moved in "Column order". By default it still sits right after the name, and old layouts keep that position.
+* **iRating: choose the look of the gain/loss** (Config, Standings and Relative, "iRating: look of the gain/loss"). "Arrows" keeps the usual one; "Coloured pill" shows the iRating in a green or red pill with the signed value (+36 / -50). In the compact Relative only the background tint is shown.
+* **Standings: option "Show the SR (licence points, e.g. A 2.2)"**, off by default. In Relative the SR option already existed.
+* **Standings: option "SOF of each class"**, off by default: shows each class's SOF in its header (iRacing).
+
 ## 0.19.2
 
 **New**

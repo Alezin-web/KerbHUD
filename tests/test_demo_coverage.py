@@ -23,6 +23,7 @@ def at(stage, t):
 CHECKS = {
     "standings_pneus_em_letras": lambda: _tire_letters_in_demo(),
     "standings_variacao_de_irating": lambda: _ir_delta_in_demo(),
+    "standings_irating_colorido_sr_e_sof_por_classe": lambda: _ir_style_sr_sof_in_demo(),
     "slip_angle_na_telemetria_e_nos_inputs": lambda: _slip_in_demo(),
     "slip_angle_por_roda_so_lmu": lambda: _slip_wheels_in_demo(),
     "trackmap_amarela_por_setor_so_lmu": lambda: _sector_yellow_in_demo(),
@@ -552,6 +553,15 @@ def _ir_delta_in_demo():
     return any(r.ir_delta for r in view.rows) and wid({}) > wid({"show_ir_delta": False})
 
 
+def _ir_style_sr_sof_in_demo():
+    """No DEMO (iRacing, corrida) há variação projetada, SR e SOF por classe com as opções novas ligadas."""
+    snap = at("corrida", 20)
+    o = get_standings_options({"ir_style": "tinted", "show_sr": True, "class_sof": True})
+    view = build_standings(snap, o)
+    return o.ir_style == "tinted" and any(r.ir_delta for r in view.rows) and any(r.license_sr_text for r in view.rows) \
+        and any(g.sof for g in view.groups)
+
+
 def _slip_in_demo():
     """O DEMO traz slip angle (positivo e negativo) e o canal novo da Telemetria existe, desligado por padrão."""
     from kerbhud.core.viewmodel import CHANNELS, get_channels
@@ -651,10 +661,10 @@ def _damage_views_in_demo():
 def _column_order_in_demo():
     """As colunas do Standings do DEMO podem ser reordenadas sem mudar a largura do módulo."""
     from kerbhud.core.standings import column_layout, standings_design_size
-    order = ["name", "pos", "num", "last", "best"]
+    order = ["name", "pos", "num", "last", "best", "status"]
     keys = [c.key for c in column_layout(get_standings_options({"column_order": order}))]
     view = build_standings(at("corrida", 20), get_standings_options({"column_order": order}))
-    return keys[:3] == ["name", "pos", "num"] and standings_design_size({"column_order": order}) == standings_design_size({}) \
+    return keys[:3] == ["name", "pos", "num"] and keys.index("status") > keys.index("num") and standings_design_size({"column_order": order}) == standings_design_size({}) \
         and len(view.rows) > 3
 
 

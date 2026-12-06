@@ -46,6 +46,21 @@ def projected_changes(entries: Sequence[tuple[Hashable, float, int]], k: float =
     return out
 
 
+#: Como mostrar o ganho/perda projetado de iRating: "arrows" (pílula branca com ▲/▼) ou "tinted" (pílula tingida de
+#: verde/vermelho, com o valor assinado, +36 / -50).
+IR_STYLES = ("arrows", "tinted")
+IR_TINT = {"up": "#1f5a37", "down": "#6a2227", "none": "#2a2a31"}  # fundo da pílula tingida
+IR_TINT_TEXT = {"up": "#4be08a", "down": "#ff6b70"}  # cor do número da variação
+
+
+def ir_direction(delta: Optional[int]) -> str:
+    return "none" if delta is None else ("up" if delta >= 0 else "down")
+
+
+def signed_delta(delta: int) -> str:
+    return f"+{delta}" if delta >= 0 else f"-{abs(delta)}"
+
+
 def format_ir(value: Optional[float]) -> str:
     if value is None:
         return ""

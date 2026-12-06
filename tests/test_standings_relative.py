@@ -507,16 +507,16 @@ class TestStandingsLayout(unittest.TestCase):
         self.assertEqual(get_standings_options({"font": "  Roboto "}).font, "Roboto")
         self.assertEqual(get_standings_options({"font": 5}).font, "")
         self.assertEqual(get_standings_options({}).columns, frozenset(
-            {"flag", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "nrg"}))
+            {"flag", "status", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "nrg"}))
 
     def test_columns_never_overlap_and_grow_with_options(self):
         full = get_standings_options({})
         cols = column_layout(full)
         for a, b in zip(cols, cols[1:]):
             self.assertLessEqual(a.x + a.w, b.x + 1e-9)
-        self.assertEqual([c.key for c in cols], ["pos", "num", "flag", "name", "license", "brand", "delta", "tire",
+        self.assertEqual([c.key for c in cols], ["pos", "num", "flag", "name", "status", "license", "brand", "delta", "tire",
                                                 "laps", "int", "gap", "best", "last", "nrg"])
-        slim = get_standings_options({"columns": {k: False for k in ("flag", "license", "brand", "delta", "tire", "nrg", "laps")}})
+        slim = get_standings_options({"columns": {k: False for k in ("flag", "status", "license", "brand", "delta", "tire", "nrg", "laps")}})
         self.assertEqual([c.key for c in column_layout(slim)], ["pos", "num", "name", "int", "gap", "best", "last"])
         self.assertGreater(standings_design_size({})[0], standings_design_size({"columns": {"nrg": False}})[0])
 
@@ -533,7 +533,7 @@ class TestStandingsLayout(unittest.TestCase):
         for width in range(int(full), 300, -5):
             now = {c.key for c in fit_columns(opts, float(width))}
             self.assertTrue(now <= previous)  # nunca ganha coluna ao estreitar
-            for gone in previous - now:
+            for gone in sorted(previous - now, key=DROP_ORDER.index):  # várias podem sair no mesmo passo: ordem fixa
                 dropped.append(gone)
             previous = now
             self.assertTrue({"pos", "num", "name"} <= now)  # as essenciais ficam sempre
@@ -550,7 +550,7 @@ class TestStandingsLayout(unittest.TestCase):
         self.assertLessEqual(standings_design_size(off)[0], 1124.0)
         full = standings_design_size(off)[0]
         self.assertEqual({c.key for c in fit_columns(get_standings_options(off), 1124.0)}, {
-            "pos", "num", "flag", "name", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "nrg"})
+            "pos", "num", "flag", "name", "status", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "nrg"})
         self.assertLessEqual(full, 1124.0)
 
     def test_numeric_text_fills_most_of_each_column_without_overflowing(self):

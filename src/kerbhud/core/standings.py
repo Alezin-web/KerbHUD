@@ -22,7 +22,7 @@ from . import badges
 from .brands import Brand, brand_for_car
 from .flags import FlagResolver
 from .classes import class_style, license_color
-from .irating import format_ir, projected_changes, sof
+from .irating import IR_STYLES, format_ir, projected_changes, sof
 from .model import CarState, CarStatus, Snapshot
 from .sessioninfo import SessionBar, build_session_bar
 from .textfmt import format_gap, format_laptime, format_remaining, is_race  # noqa: F401 (reexportados)
@@ -30,8 +30,8 @@ from .textfmt import format_gap, format_laptime, format_remaining, is_race  # no
 T = TypeVar("T")
 
 # ---- opções ------------------------------------------------------------- #
-COLUMN_KEYS = ("flag", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "lastdiff", "nrg")
-COLUMN_LABELS = {"flag": "Bandeira (país)", "license": "Licença / iRating", "brand": "Marca do carro", "delta": "Posições ganhas",
+COLUMN_KEYS = ("flag", "status", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "lastdiff", "nrg")
+COLUMN_LABELS = {"flag": "Bandeira (país)", "status": "Status (PIT, OUT, GAR...)", "license": "Licença / iRating", "brand": "Marca do carro", "delta": "Posições ganhas",
                  "tire": "Pneu", "laps": "Voltas completadas", "int": "Int (para o da frente)", "gap": "Gap (para o líder)",
                  "best": "Melhor volta", "last": "Última volta", "lastdiff": "Ganho/perda da última volta (contra a melhor)",
                  "nrg": "Energia (NRG)"}
@@ -56,7 +56,8 @@ NUM2_FONT_PX = 21.0  # voltas, Int, Gap e NRG: colunas mais estreitas, um pouco 
 # A soma continua <= 1108: layouts salvos têm a janela ajustada à largura anterior; se o desenho ficasse mais
 # largo, a última coluna sumiria sozinha nessas janelas. Os números maiores ganharam espaço (Int/Gap) à custa do nome
 # (que ainda comporta ~24 letras) e da licença.
-WIDTHS = {"pos": 34.0, "num": 62.0, "flag": 36.0, "license": 100.0, "brand": 40.0, "delta": 46.0, "tire": 36.0,
+STATUS_W = 40.0  # coluna do status (PIT/OUT/GAR...): sai da largura do nome, então o módulo não fica mais largo
+WIDTHS = {"pos": 34.0, "num": 62.0, "flag": 36.0, "status": STATUS_W, "license": 100.0, "brand": 40.0, "delta": 46.0, "tire": 36.0,
           "laps": 44.0, "int": 76.0, "gap": 76.0, "best": 100.0, "last": 100.0, "lastdiff": 84.0, "nrg": 112.0}
 INFO_FONT_PX = 21.0  # barra superior: tempo, incidentes, volta e quantidade de pilotos
 INFO_LABEL_PX = 18.0  # "Lap"
@@ -65,15 +66,16 @@ TITLE_FONT_PX = 17.0  # títulos das colunas (Tire, Laps, Int, Gap, Fastest, Las
 TITLE_ROW_Y, TITLE_ROW_H = 24.0, 20.0  # faixa dos títulos: ocupa o fim da barra superior (TOP_H = 44)
 NRG_ICON_X = 14.0  # bateria afastada do texto da coluna Last (que termina colado na borda esquerda do NRG)
 NRG_TEXT_X = 56.0  # porcentagem logo depois da bateria (34 de largura + polo)
-ALIGN = {"pos": "center", "num": "center", "flag": "center", "name": "left", "license": "left", "brand": "center",
+ALIGN = {"pos": "center", "num": "center", "flag": "center", "status": "center", "name": "left", "license": "left", "brand": "center",
          "delta": "center", "tire": "center", "laps": "center", "int": "right", "gap": "right", "best": "right",
          "last": "right", "lastdiff": "right", "nrg": "left"}
+SR_W = 44.0  # largura extra da coluna de licença quando o SR (pontos) é mostrado
 IR_DELTA_W = 36.0  # largura extra da coluna de licença para a variação de iRating
-ORDER = ("pos", "num", "flag", "name", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "lastdiff",
+ORDER = ("pos", "num", "flag", "name", "status", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "lastdiff",
          "nrg")  # ordem padrão; a pessoa pode reordenar (opção `column_order`)
 ALWAYS = ("pos", "num", "name")
 # Colunas que somem PRIMEIRO quando a janela fica estreita (a fonte nunca encolhe): da menos à mais essencial.
-DROP_ORDER = ("nrg", "lastdiff", "laps", "tire", "delta", "brand", "license", "flag", "last", "best", "int", "gap")
+DROP_ORDER = ("nrg", "lastdiff", "laps", "tire", "delta", "brand", "status", "license", "flag", "last", "best", "int", "gap")
 MIN_ROWS = 4
 MAX_AUTO_ROWS = 40
 
@@ -98,6 +100,9 @@ class StandingsOptions:
     tire_style: str = "ring"  # "ring" | "classic" | "letters"
     show_sof: bool = True  # SOF (força do grid, iRacing) no rodapé
     show_ir_delta: bool = True  # alarga a coluna de licença: iRacing, corrida: ▲/▼ com a variação projetada de iRating ao lado do iRating
+    show_sr: bool = False  # mostra o SR (pontos da licença, ex.: 2.2) ao lado da letra da licença (iRacing)
+    ir_style: str = "arrows"  # variação projetada de iRating: "arrows" (▲/▼) | "tinted" (pílula verde/vermelha com +36 / -50)
+    class_sof: bool = False  # SOF de cada classe no cabeçalho da classe (iRacing)
     show_left: bool = True  # pilotos que SAÍRAM da sessão continuam na lista, apagados (OUT); desligado: somem (o piloto local fica)
 
     @property
@@ -146,6 +151,9 @@ def get_standings_options(options: dict) -> StandingsOptions:
                             o.get("tire_style") if o.get("tire_style") in TIRE_STYLES else "ring",
                             o.get("show_sof", True) is not False,
                             o.get("show_ir_delta", True) is not False,
+                            o.get("show_sr", False) is True,
+                            o.get("ir_style") if o.get("ir_style") in IR_STYLES else "arrows",
+                            o.get("class_sof", False) is True,
                             o.get("show_left", True) is not False)
 
 
@@ -155,7 +163,11 @@ def sanitize_order(raw) -> tuple:
     for k in (raw if isinstance(raw, (list, tuple)) else ()):
         if k in ORDER and k not in seen:
             seen.append(k)
-    return tuple(seen) + tuple(k for k in ORDER if k not in seen)
+    rest = [k for k in ORDER if k not in seen]
+    if "status" in rest and "name" in seen:  # layout antigo (sem a coluna): o status entra onde ele sempre ficou, ao lado do nome
+        seen.insert(seen.index("name") + 1, "status")
+        rest.remove("status")
+    return tuple(seen) + tuple(rest)
 
 
 @dataclass(frozen=True)
@@ -172,11 +184,13 @@ def column_layout(opts: StandingsOptions) -> list[ColumnSpec]:
     out: list[ColumnSpec] = []
     for key in opts.order:
         if key == "name":
-            w = NAME_W
+            w = NAME_W - STATUS_W if "status" in opts.columns else NAME_W  # com a coluna de status, o nome cede a largura dela
         elif key in ALWAYS or key in opts.columns:
             w = TIRE_LETTERS_W if (key == "tire" and opts.tire_style == "letters") else WIDTHS[key]
             if key == "license" and opts.show_ir_delta:
                 w += IR_DELTA_W
+            if key == "license" and opts.show_sr:
+                w += SR_W
         else:
             continue
         out.append(ColumnSpec(key, x, w, ALIGN[key]))
@@ -261,6 +275,7 @@ class HeaderLine:
     label: str
     color: str
     count: int
+    sof: Optional[int] = None  # SOF da classe (opção "SOF de cada classe")
 
 
 @dataclass
@@ -269,6 +284,7 @@ class Group:
     color: str
     rows: list[StandingsRow] = field(default_factory=list)
     total: Optional[int] = None  # pilotos da classe na sessão (em treino/qualy, mais que as linhas com tempo)
+    sof: Optional[int] = None  # SOF da classe
 
     @property
     def count(self) -> int:
@@ -344,6 +360,14 @@ def field_sof(snap: Snapshot) -> Optional[int]:
         same = [c for c in cars if c.class_name == me.class_name]
         cars = same or cars
     v = sof([float(c.irating) for c in cars])
+    return None if v is None else int(round(v))
+
+
+def class_sof_value(snap: Snapshot, class_name: Optional[str]) -> Optional[int]:
+    """SOF de UMA classe (fórmula do iRacing sobre os iRatings dos carros dela que estão na sessão); precisa de 2+ carros."""
+    ratings = [float(c.irating) for c in snap.cars if c.in_session and c.class_name == class_name
+               and c.irating is not None and c.irating > 0]
+    v = sof(ratings) if len(ratings) >= 2 else None
     return None if v is None else int(round(v))
 
 
@@ -497,7 +521,8 @@ def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optiona
 
     for class_name, cars in ordered:
         style = class_style(class_name, next((c.class_color for c in cars if c.class_color), None), snap.sim)
-        group = Group(style.label, style.color, total=None if race else class_totals.get(class_name))
+        group = Group(style.label, style.color, total=None if race else class_totals.get(class_name),
+                      sof=class_sof_value(snap, class_name) if opts.class_sof else None)
         ref_best = min((c.best_lap for c in cars if c.best_lap), default=None)
         for i, c in enumerate(cars):
             prev = cars[i - 1] if i > 0 else None
@@ -608,7 +633,7 @@ def select_lines_by_counts(groups: list[Group], max_lines: int, opts: StandingsO
             if opts.other_top <= 0 and opts.other_around <= 0:
                 continue  # sem carros de outras classes: nem o cabeçalho aparece
             shown = select_other_class(g, me.car.position, opts.other_top, opts.other_around)
-        lines.append(HeaderLine(g.label, g.color, g.header_count))
+        lines.append(HeaderLine(g.label, g.color, g.header_count, g.sof))
         lines.extend(shown)
     while len(lines) > max_lines:
         idx = next((i for i in range(len(lines) - 1, -1, -1)
@@ -665,7 +690,7 @@ def select_lines(groups: list[Group], max_lines: int, top: int = 3) -> list[Line
         shown[pg] = select_rows(groups[pg].rows, player_index(groups[pg]), pg_room, min(top, t))
     lines: list[Line] = []
     for k, g in enumerate(groups):
-        lines.append(HeaderLine(g.label, g.color, g.header_count))
+        lines.append(HeaderLine(g.label, g.color, g.header_count, g.sof))
         lines.extend(shown[k])
     while len(lines) > max_lines:  # último recurso: corta do fim, preservando a linha do piloto
         idx = next((i for i in range(len(lines) - 1, -1, -1)

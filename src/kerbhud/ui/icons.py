@@ -51,6 +51,22 @@ def pill(p: QPainter, rect: QRectF, bg: str, text: str, fg: Optional[str] = None
         p.drawText(rect, Qt.AlignCenter, text)
 
 
+def ir_tinted(p: QPainter, rect: QRectF, ir_text: str, delta: Optional[int], px: int = 16, show_value: bool = True) -> None:
+    """Pílula do iRating no visual "colorida": fundo verde/vermelho conforme o ganho/perda projetado, o iRating em branco
+    à esquerda e a variação assinada (+36 / -50) à direita. Sem projeção (ou `show_value` falso) fica só o tom do fundo."""
+    from ..core.irating import IR_TINT, IR_TINT_TEXT, ir_direction, signed_delta
+    d = ir_direction(delta)
+    pill(p, rect, IR_TINT[d], "", radius=3)
+    inner = QRectF(rect.left() + 6, rect.top(), rect.width() - 12, rect.height())
+    p.setPen(QColor("#ffffff"))
+    p.setFont(make_font(px, True))
+    p.drawText(inner, Qt.AlignLeft | Qt.AlignVCenter, ir_text)
+    if delta is not None and show_value:
+        p.setPen(QColor(IR_TINT_TEXT[d]))
+        p.setFont(make_font(px - 1, True))
+        p.drawText(inner, Qt.AlignRight | Qt.AlignVCenter, signed_delta(delta))
+
+
 def rank_chip(p: QPainter, x: float, cy: float, label: str, value: str, color: str, h: float = 24.0,
               px: int = 15, compact: bool = False) -> float:
     """Chip de rank do LMU: [DR | B2]. O rótulo fica numa faixa mais escura e o valor na cor do nível. Devolve a largura."""

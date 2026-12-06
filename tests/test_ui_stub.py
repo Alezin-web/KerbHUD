@@ -1326,6 +1326,29 @@ class TestUiWithStub(unittest.TestCase):
         new = refit_size("relative", {}, {"compact": True}, 650.0, 280.0, 1.0)
         self.assertAlmostEqual(new[0], COMPACT_W)
 
+    def test_irating_tinted_style_sr_and_class_sof(self):
+        from kerbhud.core.irating import IR_TINT, IR_TINT_TEXT, signed_delta
+        from kerbhud.core.standings import SR_W, column_layout, get_standings_options
+        T4 = self._rel_helpers()
+        self.assertEqual((signed_delta(36), signed_delta(-50), signed_delta(0)), ("+36", "-50", "+0"))
+        s = T4.rel_snap(irating=2200, license_class="A", license_sr=3.4, others=[
+            {"idx": 1, "pct": 0.52, "driver_name": "Fulano", "irating": 6400, "license_class": "A", "license_sr": 2.2}])
+        # Relative: o visual colorido desenha a pílula tingida e o valor assinado
+        win = self.modules.create_module("relative")
+        win.snapshot = s
+        win.options = {"ir_style": "tinted"}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertIn("6.4k", self._texts(p))
+        win.options = {"ir_style": "tinted", "compact": True}  # compacto: só o tom do fundo, sem o número
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertFalse([t for t in self._texts(p) if isinstance(t, str) and t[:1] in "+-" and t[1:].isdigit()])
+        # Standings: SR liga/desliga e alarga a coluna da licença; SOF por classe é opção
+        wid = lambda o: next(c.w for c in column_layout(get_standings_options(o)) if c.key == "license")  # noqa: E731
+        self.assertEqual(wid({"show_sr": True}) - wid({}), SR_W)
+        self.assertFalse(get_standings_options({}).show_sr or get_standings_options({}).class_sof)
+        self.assertEqual(get_standings_options({"ir_style": "x"}).ir_style, "arrows")
+        self.assertEqual(get_standings_options({"ir_style": "tinted"}).ir_style, "tinted")
+
     def test_hotfix_iracing_blue_flag_has_a_yellow_stripe_only_there(self):
         from kerbhud.core.digflag import DigFlagTracker, blue_stripe
         from kerbhud.core.model import SessionState, Sim, Snapshot
@@ -1764,7 +1787,10 @@ class TestUiWithStub(unittest.TestCase):
             self.assertIn(long_name, texts)  # nome inteiro, sem abreviar
             self.assertNotIn("M. Beaumont", texts)
             self.assertFalse(any("…" in t for t in texts))  # nem reticências
-            self.assertEqual(fonts[long_name].px, base)  # e cabe sem encolher a fonte
+            if module_id == "standings":  # com a coluna Status ao lado, o nome tem 40 a menos: 24 letras encolhem só um pouco
+                self.assertGreaterEqual(fonts[long_name].px, base * 0.8)
+            else:
+                self.assertEqual(fonts[long_name].px, base)  # e cabe sem encolher a fonte
             fonts, texts = run(module_id, huge)
             self.assertIn(huge, texts)  # nome enorme: continua inteiro...
             self.assertLess(fonts[huge].px, base)  # ...com a fonte menor para caber
