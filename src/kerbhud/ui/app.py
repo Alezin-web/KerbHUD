@@ -19,7 +19,7 @@ from ..providers.demo import SCENARIOS
 from ..core.history import TelemetryHistory
 from ..core.sessionlog import SessionLogger
 from ..core.layout import HIDDEN_MODULES, MODULES, LayoutStore
-from ..core.logos import fetch_logos, installed_logos
+from ..core.logos import fetch_logos
 from ..core.flags import FlagResolver, fetch_flags
 from ..core.log import get_logger, install_excepthooks, setup_logging
 from ..core.fuel import RESERVE_CHOICES, get_reserve
@@ -497,6 +497,35 @@ class Tray:
         if ok == QMessageBox.Yes:
             self.m.reset_default_layouts()
 
+    def offer_assets(self, settings: dict) -> None:
+        """Primeira abertura (ou 1ª depois da atualização que trouxe isto): oferece baixar o que falta. Só pergunta se faltar."""
+        from ..core.assets_setup import SETTING, should_ask
+        ask, needs = should_ask(settings, logos_dir(), flags_dir())
+        if not ask:
+            if not str(settings.get(SETTING) or ""):  # nada a perguntar: registra para não reavaliar à toa
+                self.m.ctx.save_setting(SETTING, "done")
+                settings[SETTING] = "done"
+            return
+        what = tr("as logos dos carros e as bandeiras dos países") if needs.logos and needs.flags else (
+            tr("as logos dos carros") if needs.logos else tr("as bandeiras dos países"))
+        box = QMessageBox(QMessageBox.Question, tr("KerbHUD: logos e bandeiras"),
+                          tr("Baixar {} agora? São arquivos pequenos de repositórios públicos (GitHub e FlagCDN) e o "
+                             "download roda em segundo plano. Nada que você colocou na pasta é sobrescrito. "
+                             "Você também pode baixar depois pelo menu da bandeja.").format(what))
+        yes = box.addButton(tr("Baixar agora"), QMessageBox.AcceptRole)
+        box.addButton(tr("Agora não"), QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is not yes:
+            self.m.ctx.save_setting(SETTING, "declined")
+            settings[SETTING] = "declined"
+            return
+        self.m.ctx.save_setting(SETTING, "done")
+        settings[SETTING] = "done"
+        if needs.logos:
+            self._start_logo_download()
+        if needs.flags:
+            self._start_flag_download()
+
     def _download_logos(self) -> None:
         ok = QMessageBox.question(
             None, tr("Baixar logos de carros"),
@@ -505,6 +534,9 @@ class Tray:
             "identificar os carros no seu overlay. Continuar?"))
         if ok != QMessageBox.Yes:
             return
+        self._start_logo_download()
+
+    def _start_logo_download(self) -> None:
         self._logo_result = None
 
         def work() -> None:
@@ -567,6 +599,9 @@ class Tray:
             "driver_flags). Continuar?"))
         if ok != QMessageBox.Yes:
             return
+        self._start_flag_download()
+
+    def _start_flag_download(self) -> None:
         self._flag_result = None
 
         def work() -> None:
@@ -733,8 +768,6 @@ def run(sim: str = "auto", edit: bool = False, demo_scenario: str | None = None)
 
     tray = Tray(app, manager, engine, registry.errors, apply_settings)
     tray.notify_hotkey_errors()
-    if not installed_logos(logos_dir()):
-        tray.tray.showMessage(tr("KerbHUD"), tr("Logos de carros ainda não instalados. Use o menu da bandeja: Baixar logos de carros."), QSystemTrayIcon.Information, 10000)
     if edit:
         manager.set_edit_mode(True)
 
@@ -768,6 +801,9 @@ def run(sim: str = "auto", edit: bool = False, demo_scenario: str | None = None)
                                   QSystemTrayIcon.Information, 8000)
     elif new_version:
         ctx.save_setting("last_seen_version", __version__)
+
+    # Logos e bandeiras: depois do guia/novidades, para as duas janelas não se atropelarem
+    QTimer.singleShot(4500 if (first or (news and new_version)) else 1500, lambda: tray.offer_assets(settings))
 
     code = app.exec()
     registry.unregister_all()

@@ -1,3 +1,9 @@
+## 0.19.2
+
+**Novidades**
+* **Logos e bandeiras na primeira abertura:** se faltarem, o KerbHUD pergunta uma vez se pode baixá-las (em segundo plano, sem sobrescrever nada seu). Quem já baixou ou já tem os arquivos não vê pergunta nenhuma, e quem responde "Agora não" não é perguntado de novo (dá para baixar pelo menu da bandeja).
+* **Config do módulo mais fácil de usar:** no Standings, as colunas e a ordem delas ficam numa aba própria ("Colunas"), lado a lado, em vez de no fim de uma lista comprida. Em telas pequenas a janela ganha barra de rolagem e nunca passa do tamanho da tela. O Telemetria ganhou a aba "Canais" do mesmo jeito.
+
 ## 0.19.1
 
 **Correções**
@@ -8,7 +14,6 @@
 * **DigFlag (só iRacing): a bandeira azul agora tem a faixa amarela na diagonal, passando pelo meio**, como a do simulador. No LMU ela continua toda azul.
 * **Relative: formato do nome** (Config, Relative, "Nome do piloto"): inteiro (Alex Emanuel), inicial no nome (A. Emanuel) ou inicial no sobrenome (Alex E.). Assim o nome não precisa ser cortado com "…" no visual compacto.
 * **Relative: novo visual compacto/estreito** (Config, Relative: "Visual compacto"). A largura de projeto cai de 650 para 470: nomes cortados com "…", licença numa pílula só ("A 2.2"), iRating sem a variação e colunas mais juntas. Ao ligar, a janela estreita sozinha mantendo o tamanho do texto.
-
 
 ## 0.19.0
 

@@ -113,7 +113,7 @@ def _install_stub():
     def _mw(self): return MagicMock()
     wid.QMainWindow = type('QMainWindow', (QWidget,), {'menuBar': _mw, 'statusBar': _mw, 'setCentralWidget': lambda self, w: None,
                                                        'setWindowTitle': lambda self, t: None, 'hide': lambda self: setattr(self, '_vis', False)})
-    for n in ("QApplication", "QInputDialog", "QMenu", "QMessageBox", "QSystemTrayIcon", "QFileDialog", "QCheckBox", "QComboBox", "QDialogButtonBox", "QFormLayout", "QHBoxLayout", "QKeySequenceEdit", "QLabel", "QLineEdit", "QListWidget", "QListWidgetItem", "QPushButton", "QPlainTextEdit", "QSpinBox", "QTabWidget", "QToolButton", "QVBoxLayout", "QScrollArea", "QSystemTrayIcon", "QTextBrowser"):
+    for n in ("QApplication", "QInputDialog", "QMenu", "QMessageBox", "QSystemTrayIcon", "QFileDialog", "QCheckBox", "QComboBox", "QDialogButtonBox", "QFormLayout", "QHBoxLayout", "QKeySequenceEdit", "QLabel", "QLineEdit", "QListWidget", "QListWidgetItem", "QPushButton", "QPlainTextEdit", "QSpinBox", "QTabWidget", "QToolButton", "QVBoxLayout", "QScrollArea", "QFrame", "QSystemTrayIcon", "QTextBrowser"):
         setattr(wid, n, MagicMock())
     wid.QComboBox = lambda *a, **k: MagicMock(findData=MagicMock(return_value=0))  # findData precisa devolver int
     pkg = types.ModuleType("PySide6")
@@ -997,6 +997,8 @@ class TestUiWithStub(unittest.TestCase):
             self.assertTrue(hasattr(uu, "UpdateController"))
             self._check_suggestion_dialog()
             dlg = sd.ModuleConfigDialog(mgr, "radar")  # monta a partir de core/module_options
+            dlg2 = sd.ModuleConfigDialog(mgr, "standings")  # colunas + ordem na aba própria (sem erro de montagem)
+            self.assertTrue(hasattr(dlg2, "tabs"))
             mgr.set_option("radar", "range_m", 40.0)
             self.assertEqual(mgr.layout.modules["radar"].options["range_m"], 40.0)
 

@@ -8,11 +8,11 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase, QKeySequence
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+from PySide6.QtGui import QFontDatabase, QGuiApplication, QKeySequence
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame,
                                QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox,
-                               QPushButton, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from ..core import updater
 from ..core.i18n import LANGUAGES, module_title, tr
@@ -284,7 +284,10 @@ class ModuleConfigDialog(QDialog):
         self.m, self.mid = manager, mid
         self.setWindowTitle(tr("Config: {}").format(module_title(mid, MODULES[mid].title).title()))
         opts = manager.layout.modules[mid].options
-        form = QFormLayout()
+        form = QFormLayout()  # opções gerais
+        side_left, side_right = QVBoxLayout(), QVBoxLayout()  # aba "Colunas"/"Canais": lista de itens | ordem
+        self._side_title = ""
+        has_side = False
         for o in specs_for(mid):
             cur = o.get(opts)
             if o.kind == "int":  # número digitado pela pessoa
@@ -320,10 +323,10 @@ class ModuleConfigDialog(QDialog):
                 box.addWidget(clear)
                 form.addRow(tr(o.label), box)
             elif o.kind == "order":  # lista com botões subir/descer
-                form.addRow(QLabel(tr(o.label)))
+                has_side = True
+                side_right.addWidget(QLabel(tr(o.label)))
                 labels = dict(o.choices)
                 lst = QListWidget()
-                lst.setMaximumHeight(210)
                 for key in cur:
                     it = QListWidgetItem(tr(labels.get(key, key)))
                     it.setData(Qt.UserRole, key)
@@ -349,8 +352,8 @@ class ModuleConfigDialog(QDialog):
                 box = QHBoxLayout()
                 box.addWidget(up)
                 box.addWidget(down)
-                form.addRow(lst)
-                form.addRow(box)
+                side_right.addWidget(lst, 1)
+                side_right.addLayout(box)
             elif o.kind == "bool":
                 w = QCheckBox(tr(o.label))
                 w.setChecked(bool(cur))
@@ -362,7 +365,9 @@ class ModuleConfigDialog(QDialog):
                     lambda _i, op=o, c=cb: manager.set_option(mid, op.key, op.cast(c.currentData()) if op.cast else c.currentData()))
                 form.addRow(tr(o.label), cb)
             else:  # multi: um liga/desliga por item
-                form.addRow(QLabel(tr(o.label)))
+                has_side = True
+                self._side_title = tr(o.label)
+                side_left.addWidget(QLabel(tr(o.label)))
                 for item, label in o.choices:
                     w = QCheckBox(tr(label))
                     w.setChecked(item in cur)
@@ -370,9 +375,37 @@ class ModuleConfigDialog(QDialog):
                         w.toggled.connect(lambda on, k=item: manager.set_column(mid, k, bool(on)))
                     else:
                         w.toggled.connect(lambda on, k=item: manager.set_channel(k, bool(on)))
-                    form.addRow(w)
+                    side_left.addWidget(w)
+        side_left.addStretch(1)
+
+        def _scroll(inner: QWidget) -> QScrollArea:  # nunca corta o conteúdo: em tela pequena aparece a barra de rolagem
+            sa = QScrollArea()
+            sa.setWidgetResizable(True)
+            sa.setFrameShape(QFrame.NoFrame)
+            sa.setWidget(inner)
+            return sa
+
+        general = QWidget()
+        general.setLayout(form)
         col = QVBoxLayout(self)
-        col.addLayout(form)
+        if has_side:
+            # colunas/canais e ordem numa aba própria, lado a lado (antes ficavam no fim da lista, escondidas)
+            side = QWidget()
+            row = QHBoxLayout(side)
+            row.addLayout(side_left, 1)
+            row.addLayout(side_right, 1)
+            tabs = QTabWidget()
+            tabs.addTab(_scroll(general), tr("Geral"))
+            tabs.addTab(_scroll(side), self._side_title or tr("Colunas"))
+            self.tabs = tabs
+            col.addWidget(tabs, 1)
+        else:
+            col.addWidget(_scroll(general), 1)
         close = QPushButton(tr("Fechar"))
         close.clicked.connect(self.accept)
         col.addWidget(close)
+        try:  # nunca maior que a tela útil (monitores pequenos / escala 125-150%)
+            avail = QGuiApplication.primaryScreen().availableGeometry()
+            self.resize(min(560, int(avail.width() * 0.9)), min(620, int(avail.height() * 0.85)))
+        except Exception:  # noqa: BLE001 - sem tela (testes): tamanho padrão
+            self.resize(560, 560)

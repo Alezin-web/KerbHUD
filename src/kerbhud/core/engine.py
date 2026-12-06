@@ -38,6 +38,7 @@ DEFAULT_SETTINGS = {
     "save_history": True,  # grava as voltas e stints em CSV (pasta "dados/historico"); só escreve na pasta do próprio KerbHUD
     "remember_window": True,  # lembra posição e tamanho da janela principal
     "window_geometry": None,  # [x, y, largura, altura]
+    "assets_prompt": "",  # logos/bandeiras na 1ª abertura: "" (a decidir) | "done" | "declined" (Agora não)
     "guide_seen": False,  # o guia de uso já foi mostrado (1ª abertura)
     "language": "auto",  # auto (idioma do Windows) | pt-BR | en  (vale ao reiniciar)
     "last_seen_version": None,  # última versão cuja janela de novidades já foi mostrada

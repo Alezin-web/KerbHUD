@@ -1,3 +1,9 @@
+## 0.19.2
+
+**New**
+* **Logos and flags on first run:** if they are missing, KerbHUD asks once whether it may download them (in the background, never overwriting your files). If you already downloaded them or have your own files, no question appears, and answering "Not now" means it is not asked again (you can still download from the tray menu).
+* **Easier module settings:** in Standings, the columns and their order sit side by side in their own "Columns" tab instead of at the bottom of a long list. On small screens the window scrolls and never grows past the screen. Telemetry got a "Channels" tab the same way.
+
 ## 0.19.1
 
 **Fixes**
@@ -8,7 +14,6 @@
 * **DigFlag (iRacing only): the blue flag now has the yellow stripe running diagonally through the middle**, like the simulator's. In LMU it stays all blue.
 * **Relative: name format** (Settings, Relative, "Driver name"): full (Alex Emanuel), first initial (A. Emanuel) or last initial (Alex E.), so names need not be cut with "…" in the compact look.
 * **Relative: new compact/narrow look** (Config, Relative: "Compact look"). The design width drops from 650 to 470: names cut short with "…", license in a single pill ("A 2.2"), iRating without the change and tighter columns. Turning it on narrows the window by itself, keeping the text size.
-
 
 ## 0.19.0
 
