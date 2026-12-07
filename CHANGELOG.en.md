@@ -1,3 +1,11 @@
+## 0.19.5
+
+**New**
+* **Choose the overlay's monitor** (tray, "Overlay monitor"). Moves all windows to the chosen monitor keeping the arrangement you built. The default is "Windows primary": the overlay follows whichever monitor Windows sets as primary, even if that changes.
+
+**Fixes**
+* **iRacing: the grid is no longer scrambled after qualifying.** In the race, while cars were entering the track (before the start and during the formation lap), Standings and Relative showed the order of whoever had already entered the track, so your position jumped around (P2, then P3...) until everyone reached the grid. Now the grid order, from the qualifying result, applies until the start. After the start it goes back to the usual live order.
+
 ## 0.19.4
 
 **New**

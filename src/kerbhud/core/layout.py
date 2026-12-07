@@ -247,6 +247,30 @@ def _pick_screen(name: Optional[str], screens: list[ScreenInfo], primary: Option
 
 pick_screen = _pick_screen
 
+MIXED = "__mixed__"  # janelas espalhadas em monitores diferentes
+
+
+def layout_screen(layout: "Layout") -> Optional[str]:
+    """Monitor em que o layout está: None = o principal do Windows; um nome = esse monitor; MIXED = misturado."""
+    names = {st.screen for st in layout.modules.values()}
+    return next(iter(names)) if len(names) == 1 else MIXED
+
+
+def set_layout_screen(layout: "Layout", name: Optional[str]) -> None:
+    """Leva TODAS as janelas do layout para o monitor `name` (None = o principal do Windows, sempre). As posições são
+    frações do monitor, então a disposição relativa se mantém."""
+    for st in layout.modules.values():
+        st.screen = name
+
+
+def monitor_choices(screens: list["ScreenInfo"], primary: Optional[str]) -> list[tuple[Optional[str], str]]:
+    """(valor, rótulo) das opções do menu "Monitor da overlay": primeiro o principal do Windows, depois cada monitor."""
+    out: list[tuple[Optional[str], str]] = [(None, "Principal do Windows (padrão)")]
+    for i, s in enumerate(screens, start=1):
+        label = f"{i}: {s.name.replace(chr(92), '').lstrip('.')} ({s.w}x{s.h})"
+        out.append((s.name, label + (" ★" if s.name == primary else "")))
+    return out
+
 
 def rect_to_pixels(state: ModuleState, spec: ModuleSpec, screens: list[ScreenInfo],
                    primary: Optional[str] = None) -> tuple[int, int, int, int]:

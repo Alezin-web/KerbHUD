@@ -35,6 +35,7 @@ from ..core.deadreckon import DeadReckoner
 from ..core.flags import country_code
 from ..core.laptiming import LapRaw, LapTimer
 from ..core.livegap import live_gaps
+from ..core.grid import apply_grid_order, is_pre_start, qualify_order
 from ..core.liveorder import LiveOrder
 from ..core.racefreeze import RaceEndFreeze
 from ..core.log import get_logger
@@ -293,8 +294,12 @@ class IRacingProvider(Provider):
         )
 
         player_idx = as_int(dinfo.get("DriverCarIdx"))
-        race_over = is_race(session_type) and (as_int(g("SessionState"), 0) or 0) >= 5  # 5 = bandeirada, 6 = arrefecimento
-        cars = self._cars(buf, player_idx, live=self._live_positions and is_race(session_type) and not race_over)
+        state = as_int(g("SessionState"), 0) or 0
+        race_over = is_race(session_type) and state >= 5  # 5 = bandeirada, 6 = arrefecimento
+        pre_start = is_race(session_type) and is_pre_start(state)  # grid: carros entrando na pista, ainda sem largada
+        cars = self._cars(buf, player_idx, live=self._live_positions and is_race(session_type) and not race_over and not pre_start)
+        if pre_start:  # a ordem é a do grid (classificação), não a posição na pista de quem já entrou
+            apply_grid_order(cars, qualify_order((self._yaml.get("QualifyResultsInfo") or {}).get("Results")))
         cars = self._freeze.apply(cars, race_over) if is_race(session_type) else cars
         caps = {CAP_STANDINGS, CAP_BEST_LAST_LAP, CAP_CLASS, CAP_TRACKMAP_PCT, CAP_CAR_NUMBER,
                 CAP_CAR_MODEL, CAP_PROFILE_IRATING, CAP_PROFILE_LICENSE}

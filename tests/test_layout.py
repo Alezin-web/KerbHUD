@@ -42,6 +42,25 @@ class TestGeometry(unittest.TestCase):
         x, y, w, h = rect_to_pixels(st, MODULES["standings"], [FHD], "DP-1")
         self.assertTrue(0 <= x and x + w <= 1920 and 0 <= y and y + h <= 1080)
 
+    def test_monitor_choice_default_is_primary_and_moves_all_windows(self):
+        from kerbhud.core.layout import MIXED, layout_screen, monitor_choices, preset_corrida, set_layout_screen
+        lay = preset_corrida()
+        self.assertIsNone(layout_screen(lay))  # padrão: o monitor principal do Windows
+        set_layout_screen(lay, "DP-2")
+        self.assertEqual(layout_screen(lay), "DP-2")
+        for st in lay.modules.values():  # a disposição (frações do monitor) não muda: só o monitor
+            self.assertEqual(st.screen, "DP-2")
+        x, y, w, h = rect_to_pixels(lay.modules["standings"], MODULES["standings"], [FHD, SIDE], "DP-1")
+        self.assertGreaterEqual(x, 1920)  # caiu no 2º monitor
+        lay.modules["relative"].screen = "DP-1"
+        self.assertEqual(layout_screen(lay), MIXED)
+        set_layout_screen(lay, None)  # volta ao principal do Windows (acompanha se o principal mudar)
+        self.assertIsNone(layout_screen(lay))
+        ch = monitor_choices([FHD, SIDE], "DP-1")
+        self.assertEqual([v for v, _ in ch], [None, "DP-1", "DP-2"])
+        self.assertIn("★", ch[1][1])
+        self.assertNotIn("★", ch[2][1])
+
     def test_min_size_enforced(self):
         st = ModuleState(rect=(0.0, 0.0, 0.001, 0.001))
         _, _, w, h = rect_to_pixels(st, MODULES["standings"], [FHD], None)

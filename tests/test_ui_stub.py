@@ -1306,6 +1306,23 @@ class TestUiWithStub(unittest.TestCase):
         p = MagicMock(); win.paint_content(p, *win.design_size())  # desenha sem erro, com a linha do piloto no mesmo lugar
         self.assertIn("Eu", self._texts(p))
 
+    def test_move_overlay_to_another_monitor(self):
+        om = self.om
+        screens = [self.ScreenInfo("S1", 0, 0, 1920, 1080), self.ScreenInfo("S2", 1920, 0, 1920, 1080)]
+        om.current_screens = lambda: (screens, "S1")
+        engine = MagicMock()
+        engine.latest.return_value = self.snap
+        with tempfile.TemporaryDirectory() as d:
+            store = self.LayoutStore(Path(d) / "layouts")
+            store.ensure_defaults()
+            mgr = om.OverlayManager(engine, store, {"ui_hz": 60})
+            mgr.load_active()
+            self.assertIsNone(mgr.screen_choice())  # padrão: monitor principal do Windows
+            mgr.move_all_to_screen("S2")
+            self.assertEqual(mgr.screen_choice(), "S2")
+            mgr.move_all_to_screen(None)
+            self.assertIsNone(mgr.screen_choice())
+
     def test_hotfix_relative_compact_look(self):
         from kerbhud.core.layout import design_size, refit_size
         from kerbhud.core.relative import COMPACT_W, DESIGN_W

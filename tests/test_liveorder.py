@@ -7,7 +7,7 @@ from kerbhud.core.liveorder import LiveOrder, progress
 from kerbhud.core.model import CarState, CarStatus
 from kerbhud.providers.iracing import IRacingProvider
 
-from test_providers import BytesMapping, ir_values, make_iracing_memory
+from test_providers import IR_YAML, BytesMapping, ir_values, make_iracing_memory
 
 
 def car(idx, laps, pct, cls="GT3", status=CarStatus.RUNNING):
@@ -64,13 +64,13 @@ class TestLiveOrder(unittest.TestCase):
 
 
 class TestIRacingLivePositions(unittest.TestCase):
-    def snap(self, session_num=0, live=True, state=None):
+    def snap(self, session_num=0, live=True, state=None, yaml=None):
         vals = ir_values()
         vals["SessionNum"] = session_num
         if state is not None:
             vals["SessionState"] = state
         vals["CarIdxLapDistPct"][3] = 0.70  # o carro 3 passou o 4 na pista; a posição oficial ainda não mudou
-        p = IRacingProvider(opener=lambda: BytesMapping(make_iracing_memory(values=vals)), live_positions=live)
+        p = IRacingProvider(opener=lambda: BytesMapping(make_iracing_memory(values=vals, yaml=yaml)), live_positions=live)
         p.connect()
         return p.poll()
 
@@ -88,6 +88,15 @@ class TestIRacingLivePositions(unittest.TestCase):
     def test_after_the_checkered_flag_the_official_result_is_used(self):
         s = self.snap(state=5)  # bandeirada: o resultado oficial do jogo, não mais a ordem na pista (carros saindo)
         self.assertEqual((self.pos(s)[3], self.pos(s)[4]), (2, 1))
+
+    def test_before_the_start_the_grid_order_wins(self):
+        # carros entrando na pista depois da classificação: vale o resultado dela (4 à frente do 3), não a posição na pista
+        yaml = IR_YAML + "QualifyResultsInfo:\n Results:\n - Position: 0\n   CarIdx: 4\n - Position: 1\n   CarIdx: 3\n...\n"
+        for state in (1, 2, 3):
+            s = self.snap(state=state, yaml=yaml)
+            self.assertEqual((self.pos(s)[4], self.pos(s)[3]), (1, 2))
+        s = self.snap(state=4, yaml=yaml)  # largou: volta a ordem ao vivo (o 3 passou o 4 na pista)
+        self.assertEqual((self.pos(s)[3], self.pos(s)[4]), (1, 2))
 
     def test_practice_keeps_the_official_position(self):
         s = self.snap(session_num=1)

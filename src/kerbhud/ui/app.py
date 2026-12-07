@@ -167,6 +167,20 @@ class Tray:
         act.toggled.connect(m.set_always_on_top)
         menu.addAction(act)
 
+        from ..core.layout import monitor_choices
+        from .overlay_manager import current_screens
+        scr_menu = menu.addMenu(tr("Monitor da overlay"))
+        scr_group = QActionGroup(scr_menu)
+        scr_group.setExclusive(True)
+        screens, primary = current_screens()
+        current = m.screen_choice()
+        for value, label in monitor_choices(screens, primary):
+            a = _act(tr(label) if value is None else label, scr_menu, checkable=True)
+            a.setChecked(value == current)
+            a.triggered.connect(lambda _c=False, v=value: m.move_all_to_screen(v))
+            scr_group.addAction(a)
+            scr_menu.addAction(a)
+
         menu.addSeparator()
         lay_menu = menu.addMenu(tr("Layouts"))
         group = QActionGroup(lay_menu)

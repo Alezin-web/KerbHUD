@@ -12,7 +12,7 @@ from ..core import brands, spotter, visibility, winapi
 from ..core.log import get_logger
 from ..core.paths import config_dir
 from ..core.engine import Engine
-from ..core.layout import (COMPANIONS, MODULES, design_size, hug_size, refit_size, Layout, LayoutStore, ScreenInfo, pick_screen, pixels_to_rect,
+from ..core.layout import (COMPANIONS, layout_screen, set_layout_screen, MODULES, design_size, hug_size, refit_size, Layout, LayoutStore, ScreenInfo, pick_screen, pixels_to_rect,
                            preset_corrida, rect_to_pixels)
 from ..core.model import Snapshot
 from .context import ModuleContext
@@ -94,6 +94,17 @@ class OverlayManager(QObject):
             w.set_always_on_top(layout.always_on_top)
         self._sync_visibility()
         self.store.set_active(layout.name)
+
+    def screen_choice(self) -> Optional[str]:
+        """Monitor atual das janelas (None = principal do Windows; MIXED = espalhadas)."""
+        return layout_screen(self.layout)
+
+    def move_all_to_screen(self, name: Optional[str]) -> None:
+        """Escolhe o monitor da overlay: todas as janelas vão para ele mantendo a disposição (frações da tela)."""
+        self._capture_all()  # guarda onde cada janela está agora (posições ainda não salvas)
+        set_layout_screen(self.layout, name)
+        self.apply_layout(self.layout)
+        self._flush_save()
 
     def switch_layout(self, name: str) -> None:
         self._flush_save()

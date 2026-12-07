@@ -1,3 +1,11 @@
+## 0.19.5
+
+**Novidades**
+* **Escolher o monitor da overlay** (bandeja, "Monitor da overlay"). Leva todas as janelas para o monitor escolhido mantendo a disposição que você montou. O padrão é "Principal do Windows": a overlay acompanha o monitor que o Windows define como principal, mesmo se isso mudar.
+
+**Correções**
+* **iRacing: o grid não fica mais embaralhado depois da classificação.** Na corrida, enquanto os carros entram na pista (antes da largada e durante a volta de apresentação), o Standings e o Relative mostravam a ordem de quem já tinha entrado na pista, então sua posição pulava (P2, depois P3...) até todo mundo chegar ao grid. Agora, até a largada vale a ordem do grid, pelo resultado da classificação. Depois da largada volta a ordem ao vivo de sempre.
+
 ## 0.19.4
 
 **Novidades**
