@@ -22,7 +22,7 @@ from ..core.standings import (FOOTER_H, IR_DELTA_W, SR_W, WIDTHS, INFO_BADGE_R, 
                               ROW_H, TITLE_FONT_PX, TITLE_ROW_H, TITLE_ROW_Y, TOP_H,
                               ColumnSpec,
                               HeaderLine, StandingsOptions, StandingsRow, StandingsView, build_standings,
-                              columns_width, fit_columns, fit_rows, get_standings_options, select_lines_by_counts, NrgTracker, LapGainTracker)
+                              columns_width, fit_columns, fit_rows, get_standings_options, select_lines_by_counts, NrgTracker, LapGainTracker, TIME_COLUMNS, times_hidden)
 from ..core.i18n import tr
 from ..core.irating import format_ir
 from ..core.irdeltaanim import IrDeltaAnimator
@@ -38,6 +38,8 @@ _TAG_BG = {"PIT": theme.YELLOW, "OUT": "#5a5a63", "GAR": "#5a5a63", "DSQ": theme
 LOGO_SIZE = 30.0  # logos das marcas: bem visíveis dentro da linha de 30
 FLAG_W, FLAG_H = 28.0, 19.0
 EMPTY_W = 520.0  # largura do painel quando ainda não há dados
+TIMES_IN_S = 0.8  # as colunas de tempo entram deslizando e com fade quando eu completo a 1ª volta
+TIMES_SLIDE = 18.0  # distância (unidades de projeto) que elas deslizam
 FADE_IN_S = 0.6  # o Standings aparece com fade-in (não surge de repente quando alguém faz a primeira volta)
 
 
@@ -52,6 +54,7 @@ class _Prep:
     used_h: float = TOP_H + 3 * ROW_H
     message: str = ""
     hidden: bool = False  # treino/qualy sem nenhum tempo ainda: o módulo não aparece
+    times_hidden: bool = False  # treino/qualy: colunas de tempo escondidas até a minha 1ª volta
 
 
 class StandingsModule(ModuleWindow):
@@ -74,6 +77,9 @@ class StandingsModule(ModuleWindow):
         self._nrg = NrgTracker()  # a coluna NRG existe se alguma categoria da sessão tem energia virtual
         self._had_content = False
         self._fade_t0: Optional[float] = None
+        self._times_prev_hidden = False
+        self._times_t0: Optional[float] = None  # início da animação das colunas de tempo
+        self._tcol = 1.0  # progresso 0..1 da entrada das colunas de tempo
 
     # ---- layout (depende da área disponível) ---------------------------- #
     def _prepare(self, aw: float, ah: float) -> _Prep:
@@ -104,13 +110,42 @@ class StandingsModule(ModuleWindow):
                 self._anim.reset()
                 prep = _Prep(opts, cols, view, message=tr("AGUARDANDO CLASSIFICAÇÃO"))
             else:
+                drop = set()
+                th = times_hidden(snap, opts)
                 if not self._nrg.visible(snap):  # nenhuma categoria da sessão tem NRG: a coluna some
-                    cols = fit_columns(replace(opts, columns=opts.columns - {"nrg"}), aw / df)
+                    drop.add("nrg")
+                if th:  # treino/qualy: sem tempos até eu completar uma volta
+                    drop |= TIME_COLUMNS
+                if drop:
+                    cols = fit_columns(replace(opts, columns=opts.columns - drop), aw / df)
                 lines = select_lines_by_counts(view.groups, fit_rows(opts, ah), opts)  # linhas que cabem na altura
                 used_h = opts.top_h + len(lines) * opts.row_h + (FOOTER_H if opts.show_profile else 0.0) + PAD_BOTTOM
-                prep = _Prep(opts, cols, view, lines, columns_width(cols) * df, used_h)
+                prep = _Prep(opts, cols, view, lines, columns_width(cols) * df, used_h, times_hidden=th)
         self._prep, self._prep_snap, self._prep_key = prep, snap, key
         return prep
+
+    def _tick_times(self, hidden: bool, now: float) -> None:
+        """Quando as colunas de tempo passam de escondidas a visíveis, inicia a animação de entrada (fade + deslize)."""
+        if self._times_prev_hidden and not hidden:
+            self._times_t0 = now
+        self._times_prev_hidden = hidden
+        if hidden or self._times_t0 is None:
+            self._tcol = 1.0 if self._times_t0 is None else self._tcol
+            return
+        t = (now - self._times_t0) / TIMES_IN_S
+        if t >= 1.0:
+            self._times_t0, self._tcol = None, 1.0
+        else:
+            self._tcol = ease_out_cubic(max(t, 0.0))
+
+    def _times_anim(self, p: QPainter, key: str):
+        """Aplica opacidade e deslocamento da entrada nas colunas de tempo (devolve True se precisa p.restore())."""
+        if self._tcol >= 1.0 or key not in TIME_COLUMNS:
+            return False
+        p.save()
+        p.setOpacity(p.opacity() * self._tcol)
+        p.translate((1.0 - self._tcol) * TIMES_SLIDE, 0)
+        return True
 
     def frame_alpha(self, w: float, h: float) -> float:
         """Fade-in quando a classificação passa a ter conteúdo (primeira volta em treino/qualy, início da corrida...).
@@ -149,6 +184,7 @@ class StandingsModule(ModuleWindow):
             return
         view, opts, cols = prep.view, prep.opts, prep.cols
         df, hf = opts.driver_factor, opts.header_factor
+        self._tick_times(prep.times_hidden, self._clock())
         self._top_bar(p, w, view, cols, hf, df)
 
         lines = prep.lines
@@ -173,7 +209,7 @@ class StandingsModule(ModuleWindow):
             else:
                 self._row(p, w / df, 0.0, line, cols, k, an)
             p.restore()
-        self.is_animating = self._anim.active(now) or self._fade_t0 is not None  # o fade também pede repintura
+        self.is_animating = self._anim.active(now) or self._fade_t0 is not None or self._tcol < 1.0  # o fade também pede repintura
         if opts.show_profile:
             self._footer(p, w, opts.top_h + len(lines) * opts.row_h, view)
 
@@ -250,8 +286,11 @@ class StandingsModule(ModuleWindow):
             if title:
                 shift = NRG_ICON_X if c.key == "nrg" else 0.0  # o título fica sobre a bateria
                 avail = (c.w - 4 - shift) * df
+                moved = self._times_anim(p, c.key)
                 p.setFont(fit_font(p, title, TITLE_FONT_PX * hf, avail, True, 12.0 * hf))
                 p.drawText(QRectF((c.x + shift) * df, TITLE_ROW_Y * hf, avail, TITLE_ROW_H * hf), _ALIGN[c.align], title)
+                if moved:
+                    p.restore()
 
     # ---- linhas ---------------------------------------------------------- #
     def _group_header(self, p: QPainter, w: float, y: float, line: HeaderLine, an: RowAnim) -> None:
@@ -307,7 +346,10 @@ class StandingsModule(ModuleWindow):
             p.setBrush(edge)
             p.drawRect(QRectF(0, y + 1, 4, ROW_H - 2))
         for c in cols:
+            moved = self._times_anim(p, c.key)
             self._cell(p, c, y, row)
+            if moved:
+                p.restore()
         p.setOpacity(base)
 
     def _cell(self, p: QPainter, c: ColumnSpec, y: float, row: StandingsRow) -> None:

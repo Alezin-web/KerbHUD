@@ -251,6 +251,7 @@ TRANSLATIONS: dict[str, str] = {
     "Mostrar quem saiu da sessão (apagado, com a última volta)": "Show drivers who left the session (dimmed, with their last lap)",
     "Ajustar o painel à quantidade de pilotos (desligado: tamanho fixo)": "Fit the panel to the number of drivers (off: fixed size)",
     "Geral": "General",
+    "Treino/Qualy: tempos (melhor, última, int, gap) só depois da minha 1ª volta": "Practice/Qualy: times (best, last, int, gap) only after my first lap",
     "Monitor da overlay": "Overlay monitor",
     "Principal do Windows (padrão)": "Windows primary (default)",
     "Animar o ganho/perda de iRating (número e pulso)": "Animate the iRating gain/loss (number and pulse)",

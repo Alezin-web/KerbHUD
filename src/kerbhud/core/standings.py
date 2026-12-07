@@ -105,6 +105,7 @@ class StandingsOptions:
     class_sof: bool = False  # SOF de cada classe no cabeçalho da classe (iRacing)
     show_left: bool = True  # pilotos que SAÍRAM da sessão continuam na lista, apagados (OUT); desligado: somem (o piloto local fica)
     ir_anim: bool = True  # anima a variação projetada de iRating (número rola até o valor novo + pulso verde/vermelho)
+    times_after_lap: bool = True  # treino/qualy: colunas de tempo (melhor, última, int, gap) só depois da minha 1ª volta
 
     @property
     def header_factor(self) -> float:
@@ -156,7 +157,8 @@ def get_standings_options(options: dict) -> StandingsOptions:
                             o.get("ir_style") if o.get("ir_style") in IR_STYLES else "arrows",
                             o.get("class_sof", False) is True,
                             o.get("show_left", True) is not False,
-                            o.get("ir_anim", True) is not False)
+                            o.get("ir_anim", True) is not False,
+                            o.get("times_after_lap", True) is not False)
 
 
 def sanitize_order(raw) -> tuple:
@@ -213,6 +215,20 @@ def standings_design_size(options: dict) -> tuple[float, float]:
 
 def columns_width(cols: list[ColumnSpec]) -> float:
     return cols[-1].x + cols[-1].w + PAD
+
+
+TIME_COLUMNS = frozenset({"int", "gap", "best", "last"})  # colunas de tempo de volta (somem até eu completar uma volta)
+
+
+def times_hidden(snap: Snapshot, opts: StandingsOptions) -> bool:
+    """Treino/qualy com "tempos só depois da minha 1ª volta": as colunas de tempo ficam escondidas até o piloto local ter
+    um tempo de volta. Corrida, ou sem piloto local (espectador), mostra sempre."""
+    if not opts.times_after_lap or is_race(snap.session.session_type):
+        return False
+    me = next((c for c in snap.cars if c.is_player), None)
+    if me is None:
+        return False
+    return not ((me.best_lap or 0) > 0 or (me.last_lap or 0) > 0)
 
 
 def fit_columns(opts: StandingsOptions, avail_w: float) -> list[ColumnSpec]:

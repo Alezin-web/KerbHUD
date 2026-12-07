@@ -93,6 +93,8 @@ SPECS: dict[str, tuple[Opt, ...]] = {
         Opt("animations", "Animações de ultrapassagem", "bool", lambda o: get_standings_options(o).animations),
         Opt("hide_until_timed", "Treino/Qualy: esconder até alguém fazer um tempo", "bool",
             lambda o: get_standings_options(o).hide_until_timed),
+        Opt("times_after_lap", "Treino/Qualy: tempos (melhor, última, int, gap) só depois da minha 1ª volta", "bool",
+            lambda o: get_standings_options(o).times_after_lap),
         Opt("show_profile", "Meu perfil no rodapé", "bool", lambda o: get_standings_options(o).show_profile),
         Opt("show_sof", "SOF (força do grid) no rodapé", "bool", lambda o: get_standings_options(o).show_sof),
         Opt("show_ir_delta", "iRating: mostrar quanto está ganhando/perdendo (corrida)", "bool",

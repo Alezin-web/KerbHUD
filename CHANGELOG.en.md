@@ -1,3 +1,9 @@
+## 0.19.6
+
+**New**
+* **Standings: times only after your first lap** (practice and qualifying; option "Practice/Qualy: times (best, last, int, gap) only after my first lap", **on by default**). For those who keep Standings always visible, the list shows only position, number, name, license and iRating, and the time columns (best, last, int and gap) appear once you complete a lap. In the race, and for those who turn the option off, nothing changes. The columns come in with an animation (fade and slide) when you complete the lap. If the window is narrow, the time columns only show if they fit.
+* **Overlay monitor in the main window too** (Overlay menu, "Overlay monitor"), besides the tray.
+
 ## 0.19.5
 
 **New**

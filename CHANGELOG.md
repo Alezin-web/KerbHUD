@@ -1,3 +1,9 @@
+## 0.19.6
+
+**Novidades**
+* **Standings: tempos só depois da sua primeira volta** (treino e classificação; opção "Treino/Qualy: tempos (melhor, última, int, gap) só depois da minha 1ª volta", **ligada por padrão**). Para quem deixa o Standings sempre visível, a lista aparece só com posição, número, nome, licença e iRating, e as colunas de tempo (melhor, última, int e gap) entram quando você completa uma volta. Na corrida, e para quem desligar a opção, nada muda. As colunas entram com uma animação (fade e deslize) quando você completa a volta. Se a janela for estreita, as colunas de tempo só aparecem se couberem.
+* **Monitor da overlay também na janela principal** (menu Overlay, "Monitor da overlay"), além da bandeja.
+
 ## 0.19.5
 
 **Novidades**

@@ -1306,6 +1306,46 @@ class TestUiWithStub(unittest.TestCase):
         p = MagicMock(); win.paint_content(p, *win.design_size())  # desenha sem erro, com a linha do piloto no mesmo lugar
         self.assertIn("Eu", self._texts(p))
 
+    def test_standings_times_columns_wait_for_my_first_lap(self):
+        from kerbhud.core.model import CarState, SessionState, Snapshot
+
+        def paint(me_best, opts):
+            me = CarState(idx=1, driver_name="Eu Mesmo", is_player=True, best_lap=me_best, position=1, class_name="GT3")
+            other = CarState(idx=2, driver_name="Outro Piloto", best_lap=90.0, position=2, class_name="GT3")
+            win = self.modules.create_module("standings")
+            win.options = opts
+            win.snapshot = Snapshot(connected=True, session=SessionState(session_type="Qualify"), cars=[me, other], player_idx=1)
+            p = MagicMock()
+            win.paint_content(p, 1400.0, 700.0)
+            return self._texts(p)
+
+        off = {"hide_until_timed": False}
+        self.assertNotIn("1:30.000", paint(None, off))  # minha volta ainda não: sem coluna de tempo
+        self.assertIn("1:30.000", paint(88.0, off))  # completei a volta: as colunas de tempo aparecem
+        self.assertIn("1:30.000", paint(None, {**off, "times_after_lap": False}))  # opção desligada: sempre
+
+    def test_standings_time_columns_animate_in_when_they_appear(self):
+        from kerbhud.core.model import CarState, SessionState, Snapshot
+        from kerbhud.ui import standings_module as sm
+        clock = [100.0]
+        me = CarState(idx=1, driver_name="Eu Mesmo", is_player=True, position=1, class_name="GT3")
+        other = CarState(idx=2, driver_name="Outro", best_lap=90.0, position=2, class_name="GT3")
+        win = self.modules.create_module("standings")
+        win._clock = lambda: clock[0]
+        win.options = {"hide_until_timed": False}
+        win.snapshot = Snapshot(connected=True, session=SessionState(session_type="Qualify"), cars=[me, other], player_idx=1)
+        win.paint_content(MagicMock(), 1400.0, 700.0)
+        self.assertEqual(win._tcol, 1.0)  # escondidas: nada animando
+        me.best_lap = 88.0  # completei a volta
+        win.snapshot = Snapshot(connected=True, session=SessionState(session_type="Qualify"), cars=[me, other], player_idx=1)
+        win.paint_content(MagicMock(), 1400.0, 700.0)
+        self.assertLess(win._tcol, 0.2)  # começou a entrar
+        self.assertTrue(win.is_animating)
+        clock[0] += sm.TIMES_IN_S + 0.1
+        win.paint_content(MagicMock(), 1400.0, 700.0)
+        self.assertEqual(win._tcol, 1.0)  # terminou
+        self.assertFalse(win.is_animating and win._tcol < 1.0)
+
     def test_move_overlay_to_another_monitor(self):
         om = self.om
         screens = [self.ScreenInfo("S1", 0, 0, 1920, 1080), self.ScreenInfo("S2", 1920, 0, 1920, 1080)]

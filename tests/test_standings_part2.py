@@ -16,6 +16,33 @@ def _car(idx, last=None, best=None, tire="M", rear=None):
                     class_position=idx + 1, last_lap=last, best_lap=best, tire=tire, tire_rear=rear, class_name="GT3")
 
 
+class TimesAfterLapTest(unittest.TestCase):
+    def snap(self, session_type, me_best=None, me_last=None):
+        from kerbhud.core.model import CarState, SessionState, Snapshot
+        me = CarState(idx=1, driver_name="Eu", is_player=True, best_lap=me_best, last_lap=me_last, position=1)
+        other = CarState(idx=2, driver_name="Outro", best_lap=90.0, position=2)
+        return Snapshot(connected=True, session=SessionState(session_type=session_type), cars=[me, other], player_idx=1)
+
+    def test_hidden_in_practice_and_qualy_until_my_first_lap(self):
+        from kerbhud.core.standings import TIME_COLUMNS, get_standings_options, times_hidden
+        o = get_standings_options({})
+        self.assertTrue(o.times_after_lap)  # padrão: ligado
+        self.assertEqual(TIME_COLUMNS, {"int", "gap", "best", "last"})
+        for st in ("Practice", "Qualify", "Lone Qualify"):
+            self.assertTrue(times_hidden(self.snap(st), o))  # outros já têm tempo, eu não: ainda escondido
+            self.assertFalse(times_hidden(self.snap(st, me_best=88.0), o))
+            self.assertFalse(times_hidden(self.snap(st, me_last=88.5), o))
+
+    def test_never_hidden_in_race_when_off_or_without_a_local_driver(self):
+        from kerbhud.core.standings import get_standings_options, times_hidden
+        o = get_standings_options({})
+        self.assertFalse(times_hidden(self.snap("Race"), o))
+        self.assertFalse(times_hidden(self.snap("Practice"), get_standings_options({"times_after_lap": False})))
+        sp = self.snap("Practice")
+        sp.cars[0].is_player = False  # espectador: sem piloto local, mostra tudo
+        self.assertFalse(times_hidden(sp, o))
+
+
 class ColumnOrderTest(unittest.TestCase):
     def test_status_is_its_own_column_after_the_name_even_in_old_saved_orders(self):
         from kerbhud.core.standings import sanitize_order

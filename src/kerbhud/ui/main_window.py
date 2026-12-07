@@ -260,6 +260,8 @@ class MainWindow(QMainWindow):
         self.act_top.triggered.connect(lambda on: m.set_always_on_top(bool(on)))
         for a in (self.act_edit, self.act_visible, self.act_top):
             ov.addAction(a)
+        self._scr_menu = ov.addMenu(tr("Monitor da overlay"))  # lista os monitores na hora em que o menu abre
+        self._scr_menu.aboutToShow.connect(self._fill_monitor_menu)
         ov.addSeparator()
         ov.addAction(tr("Recarregar logos e bandeiras"), lambda: (m.reload_logos(), m.reload_flags()))
         ov.addSeparator()
@@ -339,6 +341,23 @@ class MainWindow(QMainWindow):
         helpm.addAction(tr("Guia de uso"), lambda: self.show_welcome("guide", load_changelog(language=get_language())[:6]))
         helpm.addAction(tr("Novidades (changelog)"), lambda: self.show_welcome("news", load_changelog(language=get_language())[:6]))
         helpm.addAction(tr("Sobre"), self._about)
+
+    def _fill_monitor_menu(self) -> None:
+        """Monitor da overlay: "Principal do Windows" (padrão) ou um monitor específico; vale para todas as janelas."""
+        from ..core.layout import monitor_choices
+        from .overlay_manager import current_screens
+        menu, m = self._scr_menu, self.m
+        menu.clear()
+        group = QActionGroup(menu)
+        group.setExclusive(True)
+        screens, primary = current_screens()
+        current = m.screen_choice()
+        for value, label in monitor_choices(screens, primary):
+            a = _act(tr(label) if value is None else label, menu, checkable=True)
+            a.setChecked(value == current)
+            a.triggered.connect(lambda _c=False, v=value: m.move_all_to_screen(v))
+            group.addAction(a)
+            menu.addAction(a)
 
     def _set_flag(self, key: str, on: bool) -> None:
         self.settings[key] = bool(on)
