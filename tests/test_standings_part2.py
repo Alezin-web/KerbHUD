@@ -23,15 +23,29 @@ class TimesAfterLapTest(unittest.TestCase):
         other = CarState(idx=2, driver_name="Outro", best_lap=90.0, position=2)
         return Snapshot(connected=True, session=SessionState(session_type=session_type), cars=[me, other], player_idx=1)
 
-    def test_hidden_in_practice_and_qualy_until_my_first_lap(self):
+    def test_hidden_in_practice_and_qualy_until_anyone_has_a_time(self):
         from kerbhud.core.standings import TIME_COLUMNS, get_standings_options, times_hidden
         o = get_standings_options({})
         self.assertTrue(o.times_after_lap)  # padrão: ligado
         self.assertEqual(TIME_COLUMNS, {"int", "gap", "best", "last", "recent", "trend"})
         for st in ("Practice", "Qualify", "Lone Qualify"):
-            self.assertTrue(times_hidden(self.snap(st), o))  # outros já têm tempo, eu não: ainda escondido
+            self.assertFalse(times_hidden(self.snap(st), o))  # outro piloto já tem tempo, eu não: as colunas aparecem
             self.assertFalse(times_hidden(self.snap(st, me_best=88.0), o))
-            self.assertFalse(times_hidden(self.snap(st, me_last=88.5), o))
+            nobody = self.snap(st)
+            nobody.cars[1].best_lap = None
+            self.assertTrue(times_hidden(nobody, o))  # ninguém tem tempo ainda: escondidas
+            nobody.cars[1].last_lap = 91.0
+            self.assertFalse(times_hidden(nobody, o))
+
+    def test_race_option_hides_times_until_anyone_has_a_lap(self):
+        from kerbhud.core.standings import get_standings_options, times_hidden
+        o = get_standings_options({"times_after_lap_race": True})
+        race = self.snap("Race")
+        self.assertFalse(times_hidden(race, o))  # outro já tem volta
+        race.cars[1].best_lap = None
+        self.assertTrue(times_hidden(race, o))  # ninguém completou volta
+        self.assertFalse(times_hidden(race, get_standings_options({})))  # padrão: desligado na corrida
+        self.assertFalse(times_hidden(self.snap("Practice", me_best=80.0), get_standings_options({"times_after_lap": False, "times_after_lap_race": True})))
 
     def test_never_hidden_in_race_when_off_or_without_a_local_driver(self):
         from kerbhud.core.standings import get_standings_options, times_hidden
@@ -39,7 +53,7 @@ class TimesAfterLapTest(unittest.TestCase):
         self.assertFalse(times_hidden(self.snap("Race"), o))
         self.assertFalse(times_hidden(self.snap("Practice"), get_standings_options({"times_after_lap": False})))
         sp = self.snap("Practice")
-        sp.cars[0].is_player = False  # espectador: sem piloto local, mostra tudo
+        sp.cars[0].is_player = False  # espectador: tem tempo de outro piloto, mostra
         self.assertFalse(times_hidden(sp, o))
 
 

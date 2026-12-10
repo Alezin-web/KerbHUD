@@ -888,6 +888,44 @@ def _m3_auto_profiles_ignore_demo():
     return context_of(at("corrida", 20)) is None
 
 
+def _h_nrg_only_for_classes_with_it():
+    """No DEMO (LMU) as classes sem NRG terminam antes da coluna NRG; as que têm usam a largura toda."""
+    from kerbhud.core.standings import HeaderLine, column_layout, columns_width, nrg_line_widths
+    snap = at("lmu", 20)
+    opts = get_standings_options({"columns": {"nrg": True}})
+    cols = column_layout(opts)
+    lines = []
+    for g in build_standings(snap, opts).groups:
+        lines.append(HeaderLine(g.label, g.color, len(g.rows)))
+        lines.extend(g.rows)
+    w = nrg_line_widths(lines, cols, columns_width(cols))
+    return min(w) < max(w)
+
+
+def _h_times_visible_when_anyone_has_one():
+    """No treino do DEMO, quando outro piloto já tem tempo as colunas de tempo aparecem mesmo que o seu ainda não."""
+    from kerbhud.core.standings import times_hidden
+    opts = get_standings_options({})
+    shown = False
+    for snap in _walk("treino", 0, 60, 1.0):
+        me = snap.player()
+        others = any((c.best_lap or c.last_lap) for c in snap.cars if not c.is_player)
+        if others and me is not None and not (me.best_lap or me.last_lap):
+            shown |= not times_hidden(snap, opts)
+    return shown
+
+
+def _h_race_times_wait_for_first_lap():
+    """A corrida do DEMO já tem voltas; sem elas (largada) as colunas ficam escondidas com a opção ligada, e com elas aparecem."""
+    from kerbhud.core.standings import times_hidden
+    opts = get_standings_options({"times_after_lap_race": True})
+    snap = at("corrida", 20)
+    shown = not times_hidden(snap, opts)
+    for c in snap.cars:
+        c.best_lap = c.last_lap = None
+    return shown and times_hidden(snap, opts)
+
+
 CHECKS.update({
     "standings_colunas_modelo_paradas_stint_pedido_de_pit": _m3_new_columns,
     "standings_favoritos_destacados": _m3_favorites,
@@ -896,6 +934,9 @@ CHECKS.update({
     "relative_aproximacao_e_afastamento": _m3_relative_approach,
     "trackmap_curvas_e_setores": _m3_trackmap_corners_and_sectors,
     "perfis_automaticos_ignoram_o_demo": _m3_auto_profiles_ignore_demo,
+    "standings_nrg_so_nas_classes_que_tem": _h_nrg_only_for_classes_with_it,
+    "standings_corrida_tempos_so_depois_da_1a_volta": _h_race_times_wait_for_first_lap,
+    "standings_tempos_aparecem_quando_alguem_fez_tempo": _h_times_visible_when_anyone_has_one,
 })
 
 

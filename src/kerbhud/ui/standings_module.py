@@ -22,7 +22,7 @@ from ..core.standings import (FOOTER_H, IR_DELTA_W, SR_W, WIDTHS, INFO_BADGE_R, 
                               ROW_H, TITLE_FONT_PX, TITLE_ROW_H, TITLE_ROW_Y, TOP_H,
                               ColumnSpec,
                               HeaderLine, Spacer, StandingsOptions, StandingsRow, StandingsView, build_standings,
-                              columns_width, fit_columns, fit_rows, get_standings_options, select_lines_by_counts, NrgTracker, LapGainTracker, TIME_COLUMNS, times_hidden)
+                              columns_width, nrg_line_widths, fit_columns, fit_rows, get_standings_options, select_lines_by_counts, NrgTracker, LapGainTracker, TIME_COLUMNS, times_hidden)
 from ..core.i18n import tr
 from ..core.irating import format_ir
 from ..core.irdeltaanim import IrDeltaAnimator
@@ -215,6 +215,7 @@ class StandingsModule(ModuleWindow):
         for k, line in enumerate(lines):
             an = self._anim.sample(keys[k][0], now)
             order.append((an.moving, k, line, an))
+        widths = nrg_line_widths(lines, cols, w / df)  # classe sem NRG: a linha termina antes da coluna NRG
         order.sort(key=lambda t: t[0])  # quem está se movendo é desenhado por último (fica por cima)
         for _moving, k, line, an in order:
             y = opts.top_h + (k + an.dy_rows) * opts.row_h
@@ -222,13 +223,13 @@ class StandingsModule(ModuleWindow):
             p.translate(0, y)  # cada linha é desenhada no tamanho de sempre e ampliada/reduzida por "Tamanho dos pilotos"
             p.scale(df, df)
             if isinstance(line, HeaderLine):
-                self._group_header(p, w / df, 0.0, line, an)
+                self._group_header(p, widths[k], 0.0, line, an)
             elif isinstance(line, Spacer):
                 pass  # linha em branco entre classes
             elif line is None:
-                self._separator(p, w / df, 0.0)
+                self._separator(p, widths[k], 0.0)
             else:
-                self._row(p, w / df, 0.0, line, cols, k, an)
+                self._row(p, widths[k], 0.0, line, cols, k, an)
             p.restore()
         self.is_animating = self._anim.active(now) or self._fade_t0 is not None or self._tcol < 1.0  # o fade também pede repintura
         if opts.show_profile:

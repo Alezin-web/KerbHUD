@@ -1,3 +1,12 @@
+## 0.20.1
+
+**Novidades**
+* **Standings na corrida:** nova opção "Corrida: esconder as colunas de tempo até alguém completar uma volta" (desligada por padrão). Com ela ligada, as colunas de tempo só entram quando o primeiro piloto completa uma volta.
+
+**Correções**
+* **Standings (treino e classificação): os tempos agora aparecem assim que *qualquer* piloto faz um tempo de volta.** Antes as colunas de tempo (melhor, última, int, gap) só apareciam depois que *você* completava uma volta, mesmo com outros pilotos já com tempo. A opção agora se chama "Treino/Qualy: esconder as colunas de tempo até alguém fazer um tempo".
+* **Standings: a coluna NRG só ocupa espaço nas classes que têm energia virtual.** As classes sem NRG (por exemplo LMP2 ao lado de Hypercar e GT3) terminam antes da coluna, sem o espaço vazio à direita. Vale quando a NRG é a última coluna (ordem padrão).
+
 ## 0.20.0
 
 ![Novidades da 0.20](novidades-0.20.0.png)

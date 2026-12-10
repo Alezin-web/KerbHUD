@@ -316,6 +316,9 @@ DEMO_FEATURES: dict[str, str] = {
     "relative_aproximacao_e_afastamento": "corrida",
     "trackmap_curvas_e_setores": "corrida",
     "perfis_automaticos_ignoram_o_demo": "corrida",
+    "standings_nrg_so_nas_classes_que_tem": "lmu",
+    "standings_corrida_tempos_so_depois_da_1a_volta": "corrida",
+    "standings_tempos_aparecem_quando_alguem_fez_tempo": "treino",
 }
 
 #: ordem do cenário padrão e o que cada nome de cenário significa

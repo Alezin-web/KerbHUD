@@ -123,6 +123,7 @@ class StandingsOptions:
     laps: laphistory.LapStyle = laphistory.LapStyle()  # N voltas recentes, última volta colorida, estilo da melhor
     struct: standings_struct.StructOpts = standings_struct.StructOpts()  # favoritos, espaço entre classes, cabeçalho, sessões
     compact: bool = False  # visual compacto: colunas mais estreitas (módulo menos largo)
+    times_after_lap_race: bool = False  # corrida: colunas de tempo escondidas até alguém completar uma volta
 
     @property
     def header_factor(self) -> float:
@@ -177,7 +178,7 @@ def get_standings_options(options: dict) -> StandingsOptions:
                             o.get("ir_anim", True) is not False,
                             o.get("times_after_lap", True) is not False,
                             numfmt.get_text_format(o), laphistory.get_lap_style(o),
-                            standings_struct.get_struct(o, COLUMN_KEYS, DEFAULT_COLUMNS), o.get("compact") is True)
+                            standings_struct.get_struct(o, COLUMN_KEYS, DEFAULT_COLUMNS), o.get("compact") is True, o.get("times_after_lap_race") is True)
 
 
 def sanitize_order(raw) -> tuple:
@@ -241,14 +242,35 @@ TIME_COLUMNS = frozenset({"int", "gap", "best", "last", "recent", "trend"})  # c
 
 
 def times_hidden(snap: Snapshot, opts: StandingsOptions) -> bool:
-    """Treino/qualy com "tempos só depois da minha 1ª volta": as colunas de tempo ficam escondidas até o piloto local ter
-    um tempo de volta. Corrida, ou sem piloto local (espectador), mostra sempre."""
-    if not opts.times_after_lap or is_race(snap.session.session_type):
+    """Treino/qualy com "esconder as colunas de tempo até alguém fazer um tempo": as colunas ficam escondidas enquanto NINGUÉM
+    da sessão tem tempo de volta (basta um piloto qualquer ter feito; não precisa ser eu). Corrida mostra sempre."""
+    race = is_race(snap.session.session_type)
+    if not (opts.times_after_lap_race if race else opts.times_after_lap):
         return False
-    me = next((c for c in snap.cars if c.is_player), None)
-    if me is None:
-        return False
-    return not ((me.best_lap or 0) > 0 or (me.last_lap or 0) > 0)
+    return not any(lap_time(c) for c in snap.cars)
+
+
+def nrg_line_widths(lines: list, cols: list, full_w: float) -> list[float]:
+    """Largura (unidades de projeto) de cada linha do Standings. A coluna NRG é a última: as classes da lista SEM energia
+    virtual (ex.: LMP2 ao lado de Hypercar e GT3) terminam antes dela, em vez de deixar um espaço vazio. Só mexe
+    quando a NRG é a última coluna e pelo menos uma classe tem energia; senão todas as linhas ficam com `full_w`."""
+    out = [full_w] * len(lines)
+    nrg = next((c for c in cols if c.key == "nrg"), None)
+    if nrg is None or nrg.x + nrg.w < max(c.x + c.w for c in cols) - 0.5:
+        return out
+    groups: list[list[int]] = []  # índices das linhas de cada classe (cabeçalho + pilotos)
+    for k, ln in enumerate(lines):
+        if isinstance(ln, HeaderLine) or not groups:
+            groups.append([])
+        groups[-1].append(k)
+    has = [any(isinstance(lines[k], StandingsRow) and lines[k].energy_pct is not None for k in g) for g in groups]
+    if not any(has) or all(has):
+        return out
+    for g, h in zip(groups, has):
+        if not h:
+            for k in g:
+                out[k] = min(full_w, nrg.x)
+    return out
 
 
 def fit_columns(opts: StandingsOptions, avail_w: float) -> list[ColumnSpec]:

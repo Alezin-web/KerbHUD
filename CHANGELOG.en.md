@@ -1,3 +1,12 @@
+## 0.20.1
+
+**New**
+* **Standings in the race:** new option "Race: hide the time columns until someone completes a lap" (off by default). With it on, the time columns only show once the first driver completes a lap.
+
+**Fixes**
+* **Standings (practice and qualifying): the times now show as soon as *anyone* sets a lap time.** Before, the time columns (best, last, int, gap) only showed once *you* had completed a lap, even with other drivers already timed. The option is now called "Practice/Qualy: hide the time columns until someone sets a time".
+* **Standings: the NRG column only takes room in the classes that have virtual energy.** Classes without NRG (for example LMP2 next to Hypercar and GT3) end before the column, with no empty space on the right. It applies when NRG is the last column (the default order).
+
 ## 0.20.0
 
 ![What's new in 0.20](novidades-0.20.0.png)
