@@ -215,6 +215,30 @@ class TestLmu(unittest.TestCase):
         t[0] += 10.0
         self.assertIsNone(p.poll())          # só avisa uma vez
 
+    def test_finished_practice_or_qualy_with_player_in_garage_clears_the_overlay(self):
+        from kerbhud.providers.lmu import session_finished_in_garage as fin
+        self.assertTrue(fin(7, 8, 500.0, 1e9, True))  # qualy acabou (fase 8), na garagem
+        self.assertTrue(fin(2, 5, 1000.0, 900.0, True))  # treino: tempo passou do fim
+        self.assertFalse(fin(7, 8, 500.0, 1e9, False))  # ainda na pista (volta de resfriamento): continua
+        self.assertFalse(fin(7, 5, 500.0, 1e9, True))  # sessão em andamento, na garagem: continua
+        self.assertFalse(fin(11, 8, 500.0, 1e9, True))  # corrida: o resultado final fica
+
+    def test_provider_returns_idle_snapshot_when_qualy_is_over_and_player_is_in_the_garage(self):
+        mem = make_lmu_memory()
+        obj = L.ObjectOut.from_buffer(mem)
+        obj.scoring.scoringInfo.mSession = 7
+        obj.scoring.scoringInfo.mGamePhase = 8
+        obj.scoring.vehScoringInfo[1].mInGarageStall = True
+        p = LmuProvider(opener=lambda: BytesMapping(mem))
+        p.connect()
+        snap = p.poll()
+        self.assertIs(snap.driving, False)
+        self.assertEqual(snap.cars, [])
+        obj.scoring.vehScoringInfo[1].mInGarageStall = False  # saiu da garagem: o overlay volta
+        p2 = LmuProvider(opener=lambda: BytesMapping(mem))
+        p2.connect()
+        self.assertEqual(len(p2.poll().cars), 3)
+
     def test_session_clock_tire_energy_and_vehicle(self):
         p = LmuProvider(opener=lambda: BytesMapping(make_lmu_memory()))
         p.connect()

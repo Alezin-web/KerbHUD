@@ -184,6 +184,26 @@ class StandingsModule(ModuleWindow):
             return 0.0, 0.0  # nada a mostrar: nem o painel aparece
         return min(prep.used_w, max(avail_w, 1.0)), prep.used_h
 
+    def panel_segments(self, aw: float, ah: float):
+        """Painel mais estreito nas classes sem NRG (a linha dessas classes termina antes da coluna NRG)."""
+        prep = self._prepare(aw, ah)
+        if prep.message or (prep.hidden and not self._edit):
+            return None
+        o, df = prep.opts, prep.opts.driver_factor
+        widths = [x * df for x in nrg_line_widths(prep.lines, prep.cols, prep.used_w / df)]
+        if not widths or min(widths) >= prep.used_w - 0.5:
+            return None
+        segs = [(0.0, o.top_h, prep.used_w)]  # barra de cima: largura toda (tem os títulos das colunas)
+        for k, wd in enumerate(widths):
+            y0, y1 = o.top_h + k * o.row_h, o.top_h + (k + 1) * o.row_h
+            if segs[-1][2] == wd and abs(segs[-1][1] - y0) < 0.01:
+                segs[-1] = (segs[-1][0], y1, wd)
+            else:
+                segs.append((y0, y1, wd))
+        if prep.used_h > segs[-1][1] + 0.01:  # rodapé (perfil): largura toda
+            segs.append((segs[-1][1], prep.used_h, prep.used_w))
+        return segs
+
     # ---- desenho -------------------------------------------------------- #
     def paint_content(self, p: QPainter, aw: float, ah: float) -> None:
         self._rs = rowstyle.get_row_style(self.options, "standings")

@@ -70,6 +70,15 @@ def session_type_name(code: int) -> str:
     return f"Session {code}"
 
 
+def session_finished_in_garage(session_code: int, game_phase: int, current_et: float, end_et: float, player_in_garage: bool) -> bool:
+    """Treino/classificação/warmup que já acabou com o piloto na garagem (tela do monitor, entre as sessões): o overlay some,
+    em vez de aparecer e sumir sozinho enquanto o jogo troca de sessão. A corrida não entra: lá o resultado final fica."""
+    if not player_in_garage or 10 <= session_code <= 13:
+        return False
+    over = game_phase == 8 or (0 < end_et < 1e7 and current_et >= end_et)
+    return bool(over)
+
+
 def energy_percent(raw: float) -> Optional[float]:
     """Energia virtual -> 0..100. VERIFICAR a escala no jogo: valores <= 1 são tratados como fração."""
     if not raw or not math.isfinite(raw) or raw <= 0:
@@ -378,6 +387,11 @@ class LmuProvider(Provider):
             if car.is_player:
                 player_idx = i
             cars.append(car)
+
+        me_car = next((c for c in cars if c.is_player), None)
+        if active and session_finished_in_garage(int(info.mSession), int(info.mGamePhase), float(info.mCurrentET),
+                                                float(info.mEndET), bool(me_car and me_car.status == CarStatus.GARAGE)):
+            return Snapshot(sim=Sim.LMU, connected=True, driving=False, status_text="LMU conectado (sem sessão ativa)")
 
         # Posição na classe: agrupa por classe e ordena pela posição geral.
         by_class: dict[str, list[CarState]] = {}

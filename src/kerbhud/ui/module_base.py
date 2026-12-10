@@ -14,7 +14,7 @@ import time
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from ..core import winapi
@@ -335,6 +335,24 @@ class ModuleWindow(QWidget):
             self._paint_edit_chrome(p, w, h, radius)
         p.end()
 
+    def panel_segments(self, aw: float, ah: float) -> Optional[list]:
+        """Módulos de escala fixa podem ter um painel com larguras diferentes por trecho: lista de (y0, y1, largura) em
+        unidades de desenho, de cima para baixo. None (padrão) = um retângulo só."""
+        return None
+
+    @staticmethod
+    def _stepped_panel(segs: list, uw: float, uh: float, s: float, radius: float) -> QPainterPath:
+        """União (sem sobreposição de transparência) de um corpo estreito de altura toda com faixas mais largas."""
+        narrow = min(wd for _y0, _y1, wd in segs) * s
+        path = QPainterPath()
+        path.setFillRule(Qt.WindingFill)
+        path.addRoundedRect(QRectF(0.5, 0.5, narrow - 1, uh * s - 1), radius, radius)
+        x0 = max(0.5, narrow - 2 * radius)
+        for y0, y1, wd in segs:
+            if wd * s > narrow + 0.5:
+                path.addRoundedRect(QRectF(x0, y0 * s + 0.5, wd * s - x0 - 0.5, (y1 - y0) * s - 1), radius, radius)
+        return path
+
     def _paint_fixed(self, p: QPainter, w: float, h: float) -> None:
         """Módulos de escala fixa: o texto tem tamanho constante e a janela define a área visível."""
         s = self.fixed_scale_px()
@@ -352,7 +370,11 @@ class ModuleWindow(QWidget):
         bg.setAlphaF(theme.PANEL_BG_ALPHA)
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
-        p.drawRoundedRect(QRectF(0.5, 0.5, uw * s - 1, uh * s - 1), radius, radius)  # só a área usada
+        segs = self.panel_segments(aw, ah)
+        if segs:  # painel "em degraus": trechos mais estreitos que o resto (ex.: classe sem NRG no Standings)
+            p.drawPath(self._stepped_panel(segs, uw, uh, s, radius))
+        else:
+            p.drawRoundedRect(QRectF(0.5, 0.5, uw * s - 1, uh * s - 1), radius, radius)  # só a área usada
         p.save()
         p.scale(s, s)
         p.setClipRect(QRectF(0, 0, aw, ah))

@@ -1530,6 +1530,24 @@ class TestUiWithStub(unittest.TestCase):
         self.assertEqual(win._tcol, 1.0)  # terminou
         self.assertFalse(win.is_animating and win._tcol < 1.0)
 
+    def test_standings_panel_steps_in_for_classes_without_nrg(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("standings")
+        win.options = {"columns": {"nrg": True}}
+        d = _DP("lmu")
+        d._t0 = time.monotonic() - 20
+        win.snapshot = d.poll()
+        segs = win.panel_segments(1400.0, 900.0)
+        self.assertTrue(segs)
+        widths = {round(w, 1) for _a, _b, w in segs}
+        self.assertGreater(len(widths), 1)  # larguras diferentes: classe sem NRG mais estreita
+        for (a0, a1, _w), (b0, _b1, _w2) in zip(segs, segs[1:]):
+            self.assertAlmostEqual(a1, b0, places=3)  # trechos contíguos, de cima para baixo
+        win.options = {"columns": {"nrg": False}}
+        self.assertIsNone(win.panel_segments(1400.0, 900.0))
+        p = MagicMock(); win.paint_content(p, 1400.0, 900.0)  # desenha sem erro
+
     def test_move_overlay_to_another_monitor(self):
         om = self.om
         screens = [self.ScreenInfo("S1", 0, 0, 1920, 1080), self.ScreenInfo("S2", 1920, 0, 1920, 1080)]

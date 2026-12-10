@@ -1,11 +1,12 @@
-## 0.20.1
+## 0.20.2
 
 **New**
 * **Standings in the race:** new option "Race: hide the time columns until someone completes a lap" (off by default). With it on, the time columns only show once the first driver completes a lap.
 
 **Fixes**
+* **LMU: the overlay no longer pops up out of nowhere in the garage after practice or qualifying ends.** When the session is over and your car is in the garage (monitor screen), the overlay now goes away and stays away, instead of appearing and vanishing by itself while the game switches sessions. If you head back out on track (cool-down lap) it keeps showing. Nothing changes in the race: the final result stays on screen.
 * **Standings (practice and qualifying): the times now show as soon as *anyone* sets a lap time.** Before, the time columns (best, last, int, gap) only showed once *you* had completed a lap, even with other drivers already timed. The option is now called "Practice/Qualy: hide the time columns until someone sets a time".
-* **Standings: the NRG column only takes room in the classes that have virtual energy.** Classes without NRG (for example LMP2 next to Hypercar and GT3) end before the column, with no empty space on the right. It applies when NRG is the last column (the default order).
+* **Standings: the NRG column only takes room in the classes that have virtual energy.** Classes without NRG (for example LMP2 next to Hypercar and GT3) end before the column, and the module background is narrower there too (stepped), with no empty space on the right. It applies when NRG is the last column (the default order).
 
 ## 0.20.0
 
