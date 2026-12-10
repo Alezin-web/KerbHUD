@@ -1,3 +1,8 @@
+## 0.19.7
+
+**Correções**
+* **LMU: a overlay não fica mais na tela nos menus.** Quando você sai da sessão ou está nos menus do jogo (que param de atualizar os dados), a overlay mostrava os últimos dados para sempre. Agora, após ~4 s sem atualização, ela entende que não há sessão e limpa/esconde (nos modos "Só na pista"/"Só na garagem"). Pausa de mais de 4 s também limpa a overlay até o jogo voltar.
+
 ## 0.19.6
 
 **Novidades**

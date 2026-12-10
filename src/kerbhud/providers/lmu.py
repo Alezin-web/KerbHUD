@@ -155,13 +155,19 @@ def flag_name(game_phase: int) -> Optional[str]:
     return {5: "green", 6: "fcy", 7: "stopped", 8: "checkered"}.get(game_phase)
 
 
+STALE_S = 4.0  # sem o jogo atualizar a memória por tanto tempo = menus / fora da sessão
+
 DRIVING_MS = 6.0  # abaixo disso (~22 km/h) a direção pelo movimento não é confiável
 
 
 class LmuProvider(Provider):
     sim = Sim.LMU
 
-    def __init__(self, opener: Optional[Opener] = None, manual_ranks: Optional[dict] = None):
+    def __init__(self, opener: Optional[Opener] = None, manual_ranks: Optional[dict] = None,
+                 clock=time.monotonic):
+        self._clock = clock
+        self._stamp_t = 0.0
+        self._stale_sent = False
         self._opener: Opener = opener or (lambda: open_named_mapping(L.LMU_SHARED_MEMORY_NAME))
         self._mem: Optional[MemoryView] = None
         self._manual = manual_ranks or {}
@@ -191,6 +197,8 @@ class LmuProvider(Provider):
         except MappingNotFound:
             return False
         self._last_stamp = None
+        self._stamp_t = self._clock()
+        self._stale_sent = False
         self._heading.reset()
         self._ori_cal = OriCalibrator()
         self._turn = TurnSense()
@@ -235,9 +243,18 @@ class LmuProvider(Provider):
             raise ProviderDisconnected(str(exc)) from exc
 
         stamp = (round(info.mCurrentET, 4), round(telem.mElapsedTime, 4) if telem else None)
+        now = self._clock()
         if stamp == self._last_stamp:
-            return None  # jogo pausado / sem atualização
+            # jogo pausado / sem atualização. Parado por vários segundos = menus ou
+            # fora da sessão: avisa UMA vez que não há sessão ativa (limpa a overlay).
+            if not self._stale_sent and now - self._stamp_t > STALE_S:
+                self._stale_sent = True
+                return Snapshot(sim=Sim.LMU, connected=True, driving=False,
+                                status_text="LMU conectado (sem sessão ativa)")
+            return None
         self._last_stamp = stamp
+        self._stamp_t = now
+        self._stale_sent = False
         self._refresh_extra(mem, hdr[0])
 
         return self._build(info, veh_arr, telem, warnings)

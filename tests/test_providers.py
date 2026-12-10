@@ -187,6 +187,23 @@ class TestLmu(unittest.TestCase):
         self.assertEqual(snap.profile.source, ProfileSource.UNAVAILABLE)
         self.assertNotIn("profile_ranks", snap.capabilities)
 
+    def test_stale_memory_sends_idle_snapshot_once(self):
+        t = [100.0]
+        p = LmuProvider(opener=lambda: BytesMapping(make_lmu_memory()), clock=lambda: t[0])
+        p.connect()
+        self.assertTrue(p.poll().session.active)
+        t[0] += 2.0
+        self.assertIsNone(p.poll())          # pausa curta: nada muda
+        t[0] += 3.0
+        idle = p.poll()                      # parado > 4 s: sem sessão
+        self.assertIsNotNone(idle)
+        self.assertTrue(idle.connected)
+        self.assertEqual(idle.cars, [])
+        self.assertIs(idle.driving, False)
+        self.assertIn("sem sessão", idle.status_text)
+        t[0] += 10.0
+        self.assertIsNone(p.poll())          # só avisa uma vez
+
     def test_session_clock_tire_energy_and_vehicle(self):
         p = LmuProvider(opener=lambda: BytesMapping(make_lmu_memory()))
         p.connect()

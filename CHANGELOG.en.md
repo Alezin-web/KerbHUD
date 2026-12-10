@@ -1,3 +1,8 @@
+## 0.19.7
+
+**Fixes**
+* **LMU: the overlay no longer stays on screen in the menus.** When you leave the session or are in the game's menus (which stop updating data), the overlay showed the last data forever. Now, after ~4 s without updates, it understands there is no session and clears/hides (in the "Only on track"/"Only in garage" modes). A pause longer than 4 s also clears the overlay until the game resumes.
+
 ## 0.19.6
 
 **New**
