@@ -820,6 +820,85 @@ def _race_end():
     return s.cars
 
 
+# ---- Mega Att 3.0 (0.20.0) ---------------------------------------------- #
+def _m3_new_columns():
+    """No DEMO as colunas novas do Standings (modelo, paradas, stint, pedido de pit) têm conteúdo."""
+    from kerbhud.core import carstats
+    st = carstats.CarStats()
+    opts = get_standings_options({})
+    seen = {"model": False, "stops": False, "stint": False, "pitreq": False}
+    for snap in _walk("corrida", 0, 79, 1.0):
+        st.update(snap)
+        view = build_standings(snap, opts, None, None, None, None, st)
+        for r in view.rows:
+            seen["model"] |= bool(r.model)
+            seen["stops"] |= bool(r.stops)
+            seen["stint"] |= r.stint_laps is not None
+    seen["pitreq"] = any(snap.pit_request for snap in _walk("box", 0, 60, 0.5))
+    return all(seen.values())
+
+
+def _m3_favorites():
+    """Um favorito escrito pelo nome aparece destacado na lista do DEMO."""
+    snap = at("corrida", 20)
+    name = next(c.driver_name for c in snap.cars if not c.is_player and c.driver_name)
+    opts = get_standings_options({"struct": None, "favorites": name.split()[0]})
+    view = build_standings(snap, opts)
+    return any(r.favorite for r in view.rows)
+
+
+def _m3_header_temps():
+    w = at("corrida", 20).weather
+    return w is not None and w.air_c is not None and w.track_c is not None
+
+
+def _m3_recent_laps():
+    from kerbhud.core import laphistory
+    h = laphistory.LapHistory()
+    opts = get_standings_options({})
+    got = False
+    for snap in _walk("corrida", 0, 79, 1.0):
+        h.update(snap)
+        view = build_standings(snap, opts, None, None, None, h)
+        got |= any(r.recent_text not in ("", "—") for r in view.rows)
+    return got
+
+
+def _m3_relative_approach():
+    from kerbhud.core.relative import RelativeTracker, get_relative_options
+    tr = RelativeTracker()
+    opts = get_relative_options({})
+    got = False
+    for k, snap in enumerate(_walk("corrida", 10, 60, 0.5)):
+        v = tr.update(snap, opts, now=k * 0.5)
+        got |= any(e.closing_rate for e in v.ahead + v.behind)
+    return got
+
+
+def _m3_trackmap_corners_and_sectors():
+    from kerbhud.core.corners import detect_corners
+    from kerbhud.providers.demo import _track_xy
+    pts = [_track_xy(i / 400) for i in range(400)]
+    return len(detect_corners(pts)) >= 3 and len(at("corrida", 20).session.sector_starts) == 3
+
+
+def _m3_auto_profiles_ignore_demo():
+    """Perfis automáticos nunca trocam o layout no DEMO (não há jogo nem pista de verdade)."""
+    from kerbhud.core.autoprofile import context_of
+    return context_of(at("corrida", 20)) is None
+
+
+CHECKS.update({
+    "standings_colunas_modelo_paradas_stint_pedido_de_pit": _m3_new_columns,
+    "standings_favoritos_destacados": _m3_favorites,
+    "standings_cabecalho_com_temperaturas": _m3_header_temps,
+    "standings_melhor_volta_recente": _m3_recent_laps,
+    "relative_aproximacao_e_afastamento": _m3_relative_approach,
+    "trackmap_curvas_e_setores": _m3_trackmap_corners_and_sectors,
+    "perfis_automaticos_ignoram_o_demo": _m3_auto_profiles_ignore_demo,
+})
+
+
 class TestDemoCoversEveryFeature(unittest.TestCase):
     def test_every_declared_feature_has_a_check_and_a_real_stage(self):
         self.assertEqual(set(DEMO_FEATURES), set(CHECKS), "recurso novo? acrescente a verificação em CHECKS")

@@ -873,7 +873,7 @@ class TestRelative(unittest.TestCase):
 
     def test_options_and_design_size(self):
         o = get_relative_options({"ahead": "x", "behind": 99, "fight_s": float("nan"), "show_irating": False})
-        self.assertEqual((o.ahead, o.behind, o.fight_s, o.show_irating), (3, 6, 1.0, False))
+        self.assertEqual((o.ahead, o.behind, o.fight_s, o.show_irating), (3, 10, 1.0, False))
         w, h = relative_design_size({})
         self.assertEqual((w, h), (rel_core.DESIGN_W,
                                   rel_core.HEADER_H + 7 * rel_core.ROW_H + rel_core.FOOTER_H))

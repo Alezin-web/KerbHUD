@@ -11,6 +11,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 
 from ..core.classes import class_style, text_on
+from ..core.corners import detect_corners
 from ..core.sectormap import SectorLearner, yellow_spans
 from ..core.smooth import PointSmoother
 from ..core.model import CAP_PLAYER_XY_ESTIMATED
@@ -41,6 +42,8 @@ class TrackMapModule(ModuleWindow):
         self._sector_learner = SectorLearner()
         self._spans: list = []  # trechos sob amarela (início, fim) em fração da volta
         self._span_track = None
+        self._starts: list = []  # início dos setores (para as marcas S1/S2/S3)
+        self._corners = (None, [])  # (id do traçado, curvas numeradas)
 
     def update_snapshot(self, snap) -> None:
         # grava o traçado a CADA snapshot (não só quando a janela é redesenhada): a volta de gravação precisa de amostras densas
@@ -52,6 +55,7 @@ class TrackMapModule(ModuleWindow):
             self._sector_learner.reset()
             self._span_track = key
         starts = self._sector_learner.update(snap) if snap.connected else None
+        self._starts = list(starts) if starts else []
         self._spans = yellow_spans(starts, snap.session.sector_yellow) if self.options.get("show_sector_yellow", True) is not False else []
         if self._shape is not None:  # posições de todos os carros; o desenho as suaviza entre as atualizações do jogo
             self._last_cars = map_cars(snap, self._shape)
@@ -150,6 +154,10 @@ class TrackMapModule(ModuleWindow):
         p.drawPath(path)
         self._yellow_sectors(p, f, shape)
         self._start_line(p, pts)
+        if self.options.get("show_sectors", True) is not False:
+            self._sector_marks(p, f, shape, pts)
+        if self.options.get("show_corners", True) is not False:
+            self._corner_numbers(p, f, shape, pts)
         pos = self._smoother.frame()
         cars = [MapCar(mc.car, *pos.get(mc.car.idx, (mc.x, mc.y)), mc.on_track) for mc in self._last_cars]
         me = next((c for c in cars if c.car.is_player), None)
@@ -157,6 +165,55 @@ class TrackMapModule(ModuleWindow):
             self._car(p, f, mc, False)
         if me is not None:  # o meu carro por cima de todos
             self._car(p, f, me, True)
+
+    def _centre(self, pts) -> tuple[float, float]:
+        return sum(x for x, _ in pts) / len(pts), sum(y for _, y in pts) / len(pts)
+
+    def _sector_marks(self, p: QPainter, f, shape, pts) -> None:
+        """Marca (traço atravessando a pista) no início de cada setor, com o nome S2, S3... do lado de fora."""
+        starts = self._starts
+        if not starts or len(starts) < 2:
+            return
+        cx, cy = self._centre(pts)
+        for i, pct in enumerate(starts):
+            if i == 0:
+                continue  # o setor 1 começa na linha de largada, que já tem a sua marca
+            x0, y0 = f(*shape.xy_at(pct - 0.004))
+            x1, y1 = f(*shape.xy_at(pct + 0.004))
+            x, y = f(*shape.xy_at(pct))
+            ang = math.atan2(y1 - y0, x1 - x0) + math.pi / 2
+            nx, ny = math.cos(ang), math.sin(ang)
+            if (x - cx) * nx + (y - cy) * ny < 0:  # normal apontando para fora do circuito
+                nx, ny = -nx, -ny
+            p.setPen(QPen(QColor("#38bdf8"), 3.0))
+            p.drawLine(QPointF(x - nx * 9, y - ny * 9), QPointF(x + nx * 9, y + ny * 9))
+            label = f"S{i + 1}"
+            p.setFont(make_font(12, True))
+            p.setPen(QColor("#38bdf8"))
+            p.drawText(QRectF(x + nx * 24 - 14, y + ny * 24 - 8, 28, 16), Qt.AlignCenter, label)
+
+    def _corner_list(self, shape) -> list:
+        if self._corners[0] != id(shape):
+            self._corners = (id(shape), detect_corners(shape.points))
+        return self._corners[1]
+
+    def _corner_numbers(self, p: QPainter, f, shape, pts) -> None:
+        """Número de cada curva, fora da pista (numeração calculada pela geometria, a partir da linha de largada)."""
+        for c in self._corner_list(shape):
+            ax, ay = pts[c.idx]
+            ma, mb = pts[c.a], pts[c.b]
+            mx, my = (ma[0] + mb[0]) / 2, (ma[1] + mb[1]) / 2
+            dx, dy = ax - mx, ay - my
+            d = math.hypot(dx, dy) or 1.0
+            x, y = ax + dx / d * 20, ay + dy / d * 20
+            p.setPen(Qt.NoPen)
+            bg = QColor("#0b0b0e")
+            bg.setAlphaF(0.75)
+            p.setBrush(bg)
+            p.drawEllipse(QPointF(x, y), 9.5, 9.5)
+            p.setPen(QColor("#f4f4f5"))
+            p.setFont(make_font(11, True))
+            p.drawText(QRectF(x - 10, y - 9, 20, 18), Qt.AlignCenter, str(c.number))
 
     def _yellow_sectors(self, p: QPainter, f, shape) -> None:
         """Linha amarela sobre o trecho dos setores sob bandeira amarela (só o LMU informa qual setor)."""

@@ -15,6 +15,24 @@ Overlay de Sim Racing para **iRacing** e **Le Mans Ultimate**.
 * **Etapa 2:** janelas de overlay (sem borda, transparentes, sempre no
   topo, click-through), modo de edição, layouts, atalhos globais e ícone de bandeja.
 
+## DEMO na 0.20.0: onde ver cada novidade
+
+| Novidade | Cenário do DEMO | Como ver |
+|---|---|---|
+| Cores, tema, daltônico, zebra, rivais | `corrida` | Aba **Cores** de Config do Standings e do Relative |
+| Casas decimais, sinal, texto do líder, nome | `corrida` | Aba **Textos** |
+| Melhor volta recente (Melhor N) e variação (Δ N) | `corrida` | Ligue as colunas e aguarde algumas voltas |
+| Relative: proximidade, aproximação, classe mais rápida | `corrida` | Config do Relative; as cores variam conforme a diferença muda |
+| Colunas novas (modelo, paradas, stint, penalidades, pedido de pit, integridade, tendência) | `corrida`, `box` | Pedido de pit só no `box` (o DEMO pede a parada antes de entrar) |
+| Favoritos, linha em branco entre classes, itens do cabeçalho, colunas por sessão | `corrida`, `treino` | Aba **Estrutura** |
+| Temperatura da pista e do ar (cabeçalho do Standings e rodapé do Relative) | qualquer um | O clima do DEMO varia em ciclo |
+| Visual compacto (Standings) | `corrida` | Config do Standings, Geral |
+| Track Map: curvas e setores | `corrida` | Opções do Track Map; o DEMO tem 3 setores |
+| Tamanho do volante | `corrida` | Config dos Inputs |
+| Perfis automáticos | (não aparece no DEMO) | Só trocam o layout com jogo e pista de verdade; o DEMO é ignorado de propósito |
+
+**Ainda sem teste dentro do jogo:** os campos por carro do LMU (paradas, penalidades, pedido de pit), a numeração das curvas (calculada pela forma do traçado, pode diferir da oficial), a troca automática de layout e o visual de todas as novidades com o Qt real.
+
 ## DEMO na 0.19.0: onde ver cada novidade
 
 | Novidade | Cenário do DEMO (bandeja → DEMO: cenário) | Como ver |

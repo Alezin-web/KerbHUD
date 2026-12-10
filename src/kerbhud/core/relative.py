@@ -20,13 +20,14 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
 
+from . import numfmt
 from .model import CarState, CarStatus, Snapshot
 from .sessioninfo import SessionBar, build_session_bar
 from .irating import IR_STYLES
 from .standings import ir_deltas
 from .textfmt import is_race
 
-AHEAD_CHOICES = (1, 2, 3, 4, 5)
+AHEAD_CHOICES = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 FIGHT_CHOICES = (0.5, 1.0, 1.5)
 DEFAULT_AHEAD, DEFAULT_BEHIND, DEFAULT_FIGHT_S = 3, 3, 1.0
 FIGHT_DISTANCE_M = 25.0  # usado quando não há tempo de volta para estimar segundos
@@ -38,6 +39,72 @@ LAP_DIFF_CONFIRM = 3  # atualizações seguidas até aceitar mudança de volta (
 
 STATE_FAVORABLE, STATE_DANGER, STATE_ALERT, STATE_NEUTRAL = "favorable", "danger", "alert", "neutral"
 EXCLUDED = (CarStatus.OUT, CarStatus.GARAGE, CarStatus.DISQUALIFIED)
+
+
+PROX_CHOICES = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0)  # 0 = desligado
+CLASS_WARN_CHOICES = (3.0, 6.0, 10.0)
+RATE_FULL = 0.4  # s/s: a esta velocidade de aproximação a cor de "aproximando/afastando" fica no máximo
+MAX_ROWS_SIDE = 10
+ROW_EXTRA_RANGE = (-8, 24)
+BLOCKS = ("num", "name", "license", "irating")  # blocos que a pessoa pode reordenar (posição e gap ficam fixos)
+BLOCK_LABELS = (("num", "Número do carro"), ("name", "Nome do piloto"), ("license", "Licença"), ("irating", "iRating"))
+
+
+def sanitize_blocks(raw) -> tuple:
+    seen: list = []
+    for k in (raw if isinstance(raw, (list, tuple)) else ()):
+        if k in BLOCKS and k not in seen:
+            seen.append(k)
+    return tuple(seen) + tuple(k for k in BLOCKS if k not in seen)
+
+
+TEMP_CHOICES = ("off", "track", "air", "both")
+
+
+@dataclass(frozen=True)
+class RelExtra:
+    """Opções extras do Relative: proximidade, aproximação, classe mais rápida, cores, garagem, altura e ordem."""
+    prox_ahead_s: float = 0.0  # linha acende quando o carro da frente está a menos de X s (0 = desligado)
+    prox_behind_s: float = 0.0  # idem para o de trás
+    prox_color: str = "orange"
+    approach: bool = False  # véu na linha: aproximando / afastando, mais forte quanto mais rápido
+    closing_color: str = "orange"
+    receding_color: str = "cyan"
+    class_warning: bool = False  # aviso de carro de classe mais rápida chegando por trás, com a distância
+    class_warn_s: float = 6.0
+    lapdiff_plus_color: str = "auto"  # cor do "+1L" (carro uma volta à frente) e do "-1L"
+    lapdiff_minus_color: str = "auto"
+    show_absent: bool = True  # carros na garagem/fora da pista, apagados, quando sobra espaço
+    row_extra: int = 0  # altura a mais (ou a menos) de cada linha, sem mudar o tamanho do texto
+    block_order: tuple = BLOCKS
+    temps: str = "off"  # temperatura no rodapé: off | track | air | both
+
+
+def get_rel_extra(options: dict) -> RelExtra:
+    from .rowstyle import AUTO, PALETTE
+    o = options if isinstance(options, dict) else {}
+
+    def num(key, valid, default):
+        try:
+            v = float(o.get(key, default))
+        except (TypeError, ValueError):
+            return default
+        return v if v in valid else default
+
+    def col(key, default):
+        v = o.get(key, default)
+        return v if (v in PALETTE or (v == AUTO and default == AUTO)) else default
+
+    try:
+        extra = min(max(int(o.get("row_extra", 0)), ROW_EXTRA_RANGE[0]), ROW_EXTRA_RANGE[1])
+    except (TypeError, ValueError):
+        extra = 0
+    return RelExtra(num("prox_ahead_s", PROX_CHOICES, 0.0), num("prox_behind_s", PROX_CHOICES, 0.0),
+                    col("prox_color", "orange"), o.get("approach") is True, col("closing_color", "orange"),
+                    col("receding_color", "cyan"), o.get("class_warning") is True,
+                    num("class_warn_s", CLASS_WARN_CHOICES, 6.0), col("lapdiff_plus_color", AUTO),
+                    col("lapdiff_minus_color", AUTO), o.get("show_absent", True) is not False, extra,
+                    sanitize_blocks(o.get("block_order")), o.get("temps") if o.get("temps") in TEMP_CHOICES else "off")
 
 
 @dataclass(frozen=True)
@@ -56,11 +123,13 @@ class RelativeOptions:
     ir_style: str = "arrows"  # variação projetada de iRating: "arrows" (▲/▼) | "tinted" (pílula verde/vermelha com +36 / -50)
     adapt: bool = True  # o painel se ajusta à quantidade de pilotos (sem linhas em branco); desligado: tamanho fixo (à frente + eu + atrás)
     ir_anim: bool = True  # anima a variação projetada de iRating (número rola até o valor novo + pulso verde/vermelho)
+    text: numfmt.TextFormat = numfmt.TextFormat()  # casas decimais, sinal, nome (aba "Textos")
+    extra: RelExtra = RelExtra()
 
     @property
     def show_footer(self) -> bool:
         """Sem tempo de corrida e sem volta, o rodapé inteiro some."""
-        return self.show_race_time or self.show_lap
+        return self.show_race_time or self.show_lap or self.extra.temps != "off"
 
 
 def get_relative_options(options: dict) -> RelativeOptions:
@@ -68,7 +137,7 @@ def get_relative_options(options: dict) -> RelativeOptions:
 
     def _int(key: str, default: int) -> int:
         try:
-            return min(max(int(o.get(key, default)), 0), 6)
+            return min(max(int(o.get(key, default)), 0), MAX_ROWS_SIDE)
         except (TypeError, ValueError):
             return default
 
@@ -85,7 +154,8 @@ def get_relative_options(options: dict) -> RelativeOptions:
                            o.get("name_format", "full") if o.get("name_format", "full") in NAME_FORMATS else "full",
                            o.get("ir_style") if o.get("ir_style") in IR_STYLES else "arrows",
                            o.get("adapt", True) is not False,
-                           o.get("ir_anim", True) is not False)
+                           o.get("ir_anim", True) is not False,
+                           numfmt.get_text_format(o), get_rel_extra(o))
 
 
 NAME_FORMATS = ("full", "initial_first", "initial_last")
@@ -111,7 +181,8 @@ NAME_FONT_PX = 18.0  # tamanho do nome do piloto (referência de legibilidade)
 
 def relative_design_size(options: dict) -> tuple[float, float]:
     o = get_relative_options(options)
-    return (COMPACT_W if o.compact else DESIGN_W), HEADER_H + (o.ahead + 1 + o.behind) * ROW_H + (FOOTER_H if o.show_footer else 0.0)
+    return ((COMPACT_W if o.compact else DESIGN_W) + o.text.name_extra,
+            HEADER_H + (o.ahead + 1 + o.behind) * (ROW_H + o.extra.row_extra) + (FOOTER_H if o.show_footer else 0.0))
 
 
 # ---- modelo -------------------------------------------------------------- #
@@ -131,6 +202,7 @@ class RelativeEntry:
     in_pit: bool
     finished_left: bool = False  # terminou a corrida e já saiu (iRacing): apagado, mas menos que quem abandonou
     present: bool = True  # False: carro fora da pista/da sessão, mostrado apagado e sem tempo (dado antigo)
+    closing_rate: Optional[float] = None  # s/s (ou m/s sem tempo): positivo = aproximando, negativo = afastando
 
     @property
     def box(self) -> str:
@@ -144,13 +216,16 @@ class RelativeEntry:
 
     @property
     def gap_text(self) -> str:
+        return self.gap_text_fmt(numfmt.TextFormat())
+
+    def gap_text_fmt(self, tf: numfmt.TextFormat) -> str:
         if not self.present:
             return "—"  # o último valor conhecido não vale mais: não mostramos número velho
         sign = "-" if self.side == "ahead" else "+"
         if self.gap_s is not None:
-            return f"{sign}{self.gap_s:.1f}" if self.gap_s >= 10 else f"{sign}{self.gap_s:.2f}"
+            return numfmt.relative_gap(self.gap_s, self.side, tf)
         if self.distance_m is not None:
-            return f"{sign}{abs(self.distance_m):.0f} m"
+            return ("" if tf.gap_sign == "none" else sign) + f"{abs(self.distance_m):.0f} m"
         return "—"
 
 
@@ -190,11 +265,13 @@ class RelativeTracker:
         self._hist: dict[int, deque] = {}
         self._side: dict[int, str] = {}
         self._lap: dict[int, tuple[int, int, int]] = {}  # idx -> (valor estável, candidato, contagem)
+        self._rate: dict[int, float] = {}
 
     def reset(self) -> None:
         self._hist.clear()
         self._side.clear()
         self._lap.clear()
+        self._rate.clear()
 
     # ---- API ------------------------------------------------------------ #
     def update(self, snap: Snapshot, opts: RelativeOptions, now: Optional[float] = None) -> RelativeView:
@@ -227,8 +304,11 @@ class RelativeTracker:
         behind = sorted((x for x in on_track if x[0] < 0), key=lambda x: -x[0])[: opts.behind]
         # Quem está na pista tem prioridade. Os espaços que sobrariam em branco são preenchidos com os carros
         # que não estão na pista, apagados (a lista não fica vazia, por exemplo quando todos saem da sessão).
-        fill_a = sorted((x for x in off_track if x[0] >= 0), key=lambda x: x[0])[: opts.ahead - len(ahead)]
-        fill_b = sorted((x for x in off_track if x[0] < 0), key=lambda x: -x[0])[: opts.behind - len(behind)]
+        if opts.extra.show_absent:
+            fill_a = sorted((x for x in off_track if x[0] >= 0), key=lambda x: x[0])[: opts.ahead - len(ahead)]
+            fill_b = sorted((x for x in off_track if x[0] < 0), key=lambda x: -x[0])[: opts.behind - len(behind)]
+        else:
+            fill_a = fill_b = []
 
         shown: set[int] = set()
         entries_a = [self._entry(c, d, "ahead", me, length, my_ref, my_pace, pace, opts, t) for d, c in ahead]
@@ -282,6 +362,7 @@ class RelativeTracker:
         if old is None or t - old[0] <= 0:
             return None
         rate = (old[1] - magnitude) / (t - old[0])  # positivo = diminuindo (aproximando)
+        self._rate[idx] = rate
         if rate > eps:
             return "closing"
         if rate < -eps:
@@ -335,4 +416,4 @@ class RelativeTracker:
             if faster and gap_s is not None and gap_s <= ALERT_S and trend in ("closing", "steady"):
                 state = STATE_ALERT  # carro de classe mais rápida vindo por trás
         return RelativeEntry(c, side, d, distance, gap_s, lap_diff, trend, state, fight, same_class,
-                             faster, in_pit)
+                             faster, in_pit, closing_rate=self._rate.get(c.idx) if trend else None)

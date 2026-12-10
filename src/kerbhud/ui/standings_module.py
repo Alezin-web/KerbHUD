@@ -21,18 +21,21 @@ from ..core.gridtracker import StartGridTracker
 from ..core.standings import (FOOTER_H, IR_DELTA_W, SR_W, WIDTHS, INFO_BADGE_R, INFO_FONT_PX, INFO_HELMET_PX, INFO_LABEL_PX, NAME_FONT_PX, NRG_ICON_X, NRG_TEXT_X, NUM2_FONT_PX, NUM_FONT_PX, PAD_BOTTOM,
                               ROW_H, TITLE_FONT_PX, TITLE_ROW_H, TITLE_ROW_Y, TOP_H,
                               ColumnSpec,
-                              HeaderLine, StandingsOptions, StandingsRow, StandingsView, build_standings,
+                              HeaderLine, Spacer, StandingsOptions, StandingsRow, StandingsView, build_standings,
                               columns_width, fit_columns, fit_rows, get_standings_options, select_lines_by_counts, NrgTracker, LapGainTracker, TIME_COLUMNS, times_hidden)
 from ..core.i18n import tr
 from ..core.irating import format_ir
 from ..core.irdeltaanim import IrDeltaAnimator
+from ..core.weather import format_temp
+from ..core import carstats, laphistory, numfmt, rowstyle, standings_struct
 from . import icons, theme
 from .module_base import ModuleWindow, fit_font, make_font
 
 _ALIGN = {"left": Qt.AlignLeft | Qt.AlignVCenter, "right": Qt.AlignRight | Qt.AlignVCenter,
           "center": Qt.AlignCenter}
 _TITLES = {"delta": "", "tire": "Tire", "laps": "Laps", "int": "Int", "gap": "Gap", "best": "Fastest",
-           "last": "Last", "lastdiff": "Δ Last", "nrg": "NRG"}
+           "last": "Last", "lastdiff": "Δ Last", "recent": "Best N", "trend": "Δ N", "model": "Car", "stops": "Stops", "stint": "Stint", "pen": "Pen",
+           "pitreq": "Pit?", "integrity": "Dmg", "ptrend": "Δ Pos", "nrg": "NRG"}
 _DIM = {"none": 1.0, "other_class": 0.66, "pit": 0.78, "left": 0.60, "out": 0.40}
 _TAG_BG = {"PIT": theme.YELLOW, "OUT": "#5a5a63", "GAR": "#5a5a63", "DSQ": theme.RED, "FIN": theme.WHITE}
 LOGO_SIZE = 30.0  # logos das marcas: bem visíveis dentro da linha de 30
@@ -57,6 +60,9 @@ class _Prep:
     times_hidden: bool = False  # treino/qualy: colunas de tempo escondidas até a minha 1ª volta
 
 
+_NAME_ALIGN = {"left": Qt.AlignLeft, "center": Qt.AlignHCenter, "right": Qt.AlignRight}
+
+
 class StandingsModule(ModuleWindow):
     REPAINT_HZ = 10  # muda devagar: não precisa redesenhar a cada quadro da tela
     CORNER = 8.0
@@ -73,6 +79,8 @@ class StandingsModule(ModuleWindow):
         self._prep: Optional[_Prep] = None
         self._prep_snap = None
         self._prep_key = None
+        self._stats = carstats.CarStats()  # paradas, voltas no stint e tendência de posição
+        self._hist = laphistory.LapHistory()  # melhor volta recente e variação em N voltas
         self._gain = LapGainTracker()  # ganho/perda da última volta de cada carro
         self._nrg = NrgTracker()  # a coluna NRG existe se alguma categoria da sessão tem energia virtual
         self._had_content = False
@@ -85,6 +93,8 @@ class StandingsModule(ModuleWindow):
     def _prepare(self, aw: float, ah: float) -> _Prep:
         snap = self.snapshot
         opts = get_standings_options(self.options)
+        if snap is not None and snap.connected:  # colunas diferentes em treino / qualificação / corrida (opção)
+            opts = replace(opts, columns=standings_struct.effective_columns(opts.columns, opts.struct, snap.session.session_type))
         key = (round(aw, 1), round(ah, 1), opts)
         if self._prep is not None and self._prep_snap is snap and self._prep_key == key:
             return self._prep
@@ -95,10 +105,12 @@ class StandingsModule(ModuleWindow):
             self._anim.reset()
             self._nrg.reset()
             self._gain.reset()
+            self._hist.reset()
+            self._stats.reset()
             self._irdelta.reset()
             prep = _Prep(opts, cols, message="SEM DADOS")
         else:
-            view = build_standings(snap, opts, self._grid.update(snap), self.ctx.flag_resolver, self._gain.update(snap))
+            view = build_standings(snap, opts, self._grid.update(snap), self.ctx.flag_resolver, self._gain.update(snap), self._hist.update(snap), self._stats.update(snap))
             if opts.ir_anim:
                 self._irdelta.update({r.car.idx: r.ir_delta for r in view.rows if r.ir_delta is not None}, self._clock())
             else:
@@ -174,6 +186,11 @@ class StandingsModule(ModuleWindow):
 
     # ---- desenho -------------------------------------------------------- #
     def paint_content(self, p: QPainter, aw: float, ah: float) -> None:
+        self._rs = rowstyle.get_row_style(self.options, "standings")
+        with rowstyle.themed(self._rs, theme):  # tema claro / alto contraste / daltônicos
+            self._paint(p, aw, ah)
+
+    def _paint(self, p: QPainter, aw: float, ah: float) -> None:
         prep = self._prepare(aw, ah)
         w = prep.used_w
         if prep.message:
@@ -183,11 +200,13 @@ class StandingsModule(ModuleWindow):
             p.drawText(QRectF(0, prep.opts.top_h, w, prep.used_h - prep.opts.top_h), Qt.AlignCenter, prep.message)
             return
         view, opts, cols = prep.view, prep.opts, prep.cols
+        self._cmap = rowstyle.class_color_map(((r.class_color, r.car.position) for r in view.rows), self._rs)
         df, hf = opts.driver_factor, opts.header_factor
         self._tick_times(prep.times_hidden, self._clock())
         self._top_bar(p, w, view, cols, hf, df)
 
         lines = prep.lines
+        self._rivals = self._rival_rows(lines) if self._rs.rivals else set()
         now = self._clock()
         self._anim.enabled = opts.animations
         keys = self._keys(lines)
@@ -204,6 +223,8 @@ class StandingsModule(ModuleWindow):
             p.scale(df, df)
             if isinstance(line, HeaderLine):
                 self._group_header(p, w / df, 0.0, line, an)
+            elif isinstance(line, Spacer):
+                pass  # linha em branco entre classes
             elif line is None:
                 self._separator(p, w / df, 0.0)
             else:
@@ -220,6 +241,9 @@ class StandingsModule(ModuleWindow):
         for ln in lines:
             if isinstance(ln, HeaderLine):
                 out.append((("h", ln.label), 0))
+            elif isinstance(ln, Spacer):
+                out.append((("sp", seps), 0))
+                seps += 1
             elif ln is None:
                 out.append((("sep", seps), 0))
                 seps += 1
@@ -241,7 +265,9 @@ class StandingsModule(ModuleWindow):
     def _info_row(self, p: QPainter, bar, draw: bool) -> float:
         """Itens da linha de cima da barra (tempo, incidentes, volta, pilotos), da esquerda para a direita conforme a
         largura real de cada texto. Com `draw=False` só mede e devolve onde a linha termina (em unidades de projeto)."""
-        style = get_standings_options(self.options).session_style
+        o = get_standings_options(self.options)
+        style = o.session_style
+        items = o.struct.header_items
         x0 = 14.0
         if style in ("icon", "both"):
             if draw:
@@ -249,16 +275,29 @@ class StandingsModule(ModuleWindow):
             x0 = 14 + 2 * INFO_BADGE_R + 8
         if style in ("name", "both") and bar.name and bar.time_text:  # nome da sessão (RACE, QUALIFY, PRACTICE) antes do tempo
             x0 = self._text(p, x0, bar.name, INFO_FONT_PX, theme.GRAY, draw=draw) + 10
-        x = self._text(p, x0, bar.time_text or bar.name, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
-        if bar.incidents_text:  # X tomados / limite: ícone colado ao número, número em branco
+        x = x0
+        if "time" in items:
+            x = self._text(p, x0, bar.time_text or bar.name, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
+        if bar.incidents_text and "incidents" in items:  # X tomados / limite: ícone colado ao número, número em branco
             if draw:
                 icons.x_icon(p, x + 7, 13, 12, theme.RED)
             x = self._text(p, x + 19, bar.incidents_text, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
-        if bar.lap_text:  # "Lap" colado ao valor (volta atual / total ou estimado)
+        if bar.lap_text and "lap" in items:  # "Lap" colado ao valor (volta atual / total ou estimado)
             p.setFont(make_font(INFO_LABEL_PX))
             lap_w = p.fontMetrics().horizontalAdvance("Lap")
             self._text(p, x, "Lap", INFO_LABEL_PX, theme.GRAY, bold=False, draw=draw)
             x = self._text(p, x + lap_w + 4, bar.lap_text, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
+        w = self.snapshot.weather if self.snapshot is not None else None
+        for key, label, value in (("sof", "SOF", bar.sof_text),
+                                  ("air", "Air", format_temp(w.air_c, "c") if w and w.air_c is not None else ""),
+                                  ("track", "Trk", format_temp(w.track_c, "c") if w and w.track_c is not None else "")):
+            if key in items and value:  # itens opcionais do cabeçalho: SOF, temperatura do ar e da pista
+                p.setFont(make_font(INFO_LABEL_PX))
+                lw = p.fontMetrics().horizontalAdvance(label)
+                self._text(p, x, label, INFO_LABEL_PX, theme.GRAY, bold=False, draw=draw)
+                x = self._text(p, x + lw + 4, value, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
+        if "count" not in items:
+            return x
         if draw:
             icons.helmet(p, x, 2, INFO_HELMET_PX, theme.GRAY)  # pilotos na corrida
         return self._text(p, x + INFO_HELMET_PX * 1.2 + 6, str(bar.cars_count), INFO_FONT_PX, theme.WHITE, draw=draw)
@@ -268,7 +307,7 @@ class StandingsModule(ModuleWindow):
         bar = view.bar
         # a linha de cima nunca invade os títulos das colunas: se o "Tamanho do cabeçalho" não couber, encolhe só o
         # necessário (mínimo 60% do tamanho de sempre)
-        titled = [(c.x + (NRG_ICON_X if c.key == "nrg" else 0.0)) * df for c in cols if _TITLES.get(c.key)]
+        titled = [(c.x + (NRG_ICON_X if c.key == "nrg" else 0.0)) * df for c in cols if self._title(c.key, get_standings_options(self.options))]
         info_scale = hf
         if titled:
             width = float(self._info_row(p, bar, draw=False))
@@ -282,7 +321,7 @@ class StandingsModule(ModuleWindow):
         # Ficam sobre as colunas (que seguem o "Tamanho dos pilotos") e usam o tamanho do cabeçalho.
         p.setPen(QColor(theme.GRAY))
         for c in cols:
-            title = _TITLES.get(c.key)
+            title = self._title(c.key, get_standings_options(self.options))
             if title:
                 shift = NRG_ICON_X if c.key == "nrg" else 0.0  # o título fica sobre a bateria
                 avail = (c.w - 4 - shift) * df
@@ -291,6 +330,61 @@ class StandingsModule(ModuleWindow):
                 p.drawText(QRectF((c.x + shift) * df, TITLE_ROW_Y * hf, avail, TITLE_ROW_H * hf), _ALIGN[c.align], title)
                 if moved:
                     p.restore()
+
+    def _small_stat_cell(self, p: QPainter, key: str, row, c, y: float, rect, gray) -> None:
+        """Paradas, voltas no stint, penalidades, integridade e tendência de posição (sem valor = "—" cinza)."""
+        color, text = QColor(theme.WHITE), "—"
+        if key == "stops" and row.stops is not None:
+            text = str(row.stops)
+        elif key == "stint" and row.stint_laps is not None:
+            text = str(row.stint_laps)
+        elif key == "pen" and row.penalties is not None:
+            text = str(row.penalties)
+            color = QColor(theme.RED if row.penalties > 0 else theme.GRAY)
+        elif key == "integrity" and row.integrity is not None:
+            v = row.integrity
+            text = f"{v:.0f}%"
+            color = QColor(theme.GREEN if v >= 80 else theme.YELLOW if v >= 50 else theme.RED)
+        elif key == "ptrend" and row.pos_gain is not None:
+            g = row.pos_gain
+            text = f"▲{g}" if g > 0 else f"▼{-g}" if g < 0 else "="
+            color = QColor(theme.GREEN if g > 0 else theme.RED if g < 0 else theme.GRAY)
+        if text == "—":
+            color = QColor(gray)
+        elif key not in ("pen", "integrity", "ptrend"):
+            color = self._tcolor(key, theme.WHITE)
+        p.setPen(color)
+        p.setFont(fit_font(p, text, NUM2_FONT_PX, c.w - 6, True))
+        p.drawText(rect, Qt.AlignHCenter | Qt.AlignVCenter, text)
+
+    @staticmethod
+    def _title(key: str, opts) -> str:
+        n = opts.laps.recent_laps
+        if key == "recent":
+            return f"Best {n}"  # melhor volta entre as últimas N
+        if key == "trend":
+            return f"Δ {n}L"  # variação do ritmo em N voltas
+        return _TITLES.get(key, "")
+
+    # ---- estilo das linhas (cores, destaque, fundo) ------------------------ #
+    _rs = rowstyle.RowStyle()
+    _cmap: dict = {}
+    _rivals: set = set()
+
+    def _ccolor(self, color: str) -> str:
+        """Cor da classe escolhida pela pessoa (ou a automática)."""
+        return self._cmap.get(color, color)
+
+    @staticmethod
+    def _rival_rows(lines) -> set:
+        """Índices das linhas do carro logo à frente e logo atrás de mim (na mesma classe)."""
+        me = next((k for k, l in enumerate(lines) if isinstance(l, StandingsRow) and l.is_player), None)
+        near = rowstyle.neighbours(me, len(lines))
+        return {k for k in near if isinstance(lines[k], StandingsRow)}
+
+    def _tcolor(self, key: str, default: str) -> QColor:
+        c = self._rs.text_color(key)
+        return QColor(c if c else default)
 
     # ---- linhas ---------------------------------------------------------- #
     def _group_header(self, p: QPainter, w: float, y: float, line: HeaderLine, an: RowAnim) -> None:
@@ -301,13 +395,14 @@ class StandingsModule(ModuleWindow):
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
         p.drawRect(QRectF(0, y + 2, w, ROW_H - 2))
-        p.setBrush(QColor(line.color))
+        cc = self._ccolor(line.color)
+        p.setBrush(QColor(cc))
         p.drawRect(QRectF(0, y + ROW_H - 2, w, 2))  # linha na cor da classe
         # selo da classe: [capacete] quantidade de pilotos da classe + nome. O texto e o capacete usam a
         # cor de maior contraste com a classe; a viseira "vazada" mostra a cor da classe por trás.
-        icons.pill(p, QRectF(8, y + 4, 128, ROW_H - 8), line.color, "", radius=3)
-        fg = text_on(line.color)
-        icons.helmet(p, 16, y + ROW_H / 2 - 8, 16, fg, visor=line.color)
+        icons.pill(p, QRectF(8, y + 4, 128, ROW_H - 8), cc, "", radius=3)
+        fg = text_on(cc)
+        icons.helmet(p, 16, y + ROW_H / 2 - 8, 16, fg, visor=cc)
         p.setPen(QColor(fg))
         p.setFont(make_font(17, True))
         p.drawText(QRectF(42, y + 4, 30, ROW_H - 8), Qt.AlignLeft | Qt.AlignVCenter, str(line.count))
@@ -328,14 +423,38 @@ class StandingsModule(ModuleWindow):
              an: RowAnim) -> None:
         base = self.effective_opacity
         p.setOpacity(base * _DIM[row.dim] * an.alpha * an.content_alpha)
+        rs = self._rs
         bg = QColor(theme.PANEL_ALT)
-        bg.setAlphaF(0.78 if k % 2 == 0 else 0.5)
+        bg.setAlphaF(rs.row_alpha(k))
         if row.is_player:
-            bg = QColor(icons.GOLD)
-            bg.setAlphaF(0.62)
+            bg = QColor(rs.me_hex())
+            bg.setAlphaF(rs.me_alpha())
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
         p.drawRect(QRectF(0, y + 1, w, ROW_H - 2))
+        if row.favorite:  # favorito: véu e faixa na cor escolhida (à esquerda)
+            fv = QColor(rowstyle.PALETTE[get_standings_options(self.options).struct.fav_color][1])
+            fv.setAlphaF(0.22)
+            p.setBrush(fv)
+            p.drawRect(QRectF(0, y + 1, w, ROW_H - 2))
+            fv.setAlphaF(0.95)
+            p.setBrush(fv)
+            p.drawRect(QRectF(0, y + 1, 4, ROW_H - 2))
+        if k in self._rivals:  # rival direto (carro da frente e de trás): faixa na lateral e véu na linha
+            rv = QColor(rs.rival_hex())
+            rv.setAlphaF(0.22)
+            p.setBrush(rv)
+            p.drawRect(QRectF(0, y + 1, w, ROW_H - 2))
+            rv.setAlphaF(0.9)
+            p.setBrush(rv)
+            p.drawRect(QRectF(w - 4, y + 1, 4, ROW_H - 2))
+        for c in cols:  # fundo próprio de colunas de texto
+            bgc = rs.bg_color(c.key)
+            if bgc:
+                cb = QColor(bgc)
+                cb.setAlphaF(0.45)
+                p.setBrush(cb)
+                p.drawRect(QRectF(c.x, y + 1, c.w, ROW_H - 2))
         if an.flash:  # ultrapassagem: destaque verde (ganhou) ou vermelho (perdeu) que some em ~1 s
             flash = QColor(theme.GREEN if an.flash > 0 else theme.RED)
             flash.setAlphaF(0.42 * abs(an.flash))
@@ -362,7 +481,7 @@ class StandingsModule(ModuleWindow):
             p.setFont(make_font(20, True))
             p.drawText(rect, Qt.AlignCenter, row.pos_text)
         elif key == "num":
-            icons.slash(p, c.x + 3, y + 6, 6, ROW_H - 12, row.class_color)
+            icons.slash(p, c.x + 3, y + 6, 6, ROW_H - 12, self._ccolor(row.class_color))
             p.setPen(white)
             p.setFont(make_font(19, True))
             p.drawText(QRectF(c.x + 17, y, c.w - 18, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, row.number_text or "?")
@@ -375,10 +494,10 @@ class StandingsModule(ModuleWindow):
             avail = c.w - 4
             p.save()
             p.setClipRect(QRectF(c.x, y, c.w, ROW_H))
-            p.setPen(white)
+            p.setPen(self._tcolor("name", theme.WHITE))
             # nome COMPLETO: sem abreviar nem cortar; se for muito longo, a fonte encolhe até caber
             p.setFont(fit_font(p, row.name, NAME_FONT_PX, avail, True))
-            p.drawText(QRectF(c.x + 2, y, avail + 2, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, row.name)
+            p.drawText(QRectF(c.x + 2, y, avail + 2, ROW_H), _NAME_ALIGN.get(get_standings_options(self.options).text.name_align, Qt.AlignLeft) | Qt.AlignVCenter, row.name)
             p.restore()
         elif key == "status":  # PIT / OUT / GAR / DSQ / FIN: coluna própria (a pessoa põe onde quiser em "Ordem das colunas")
             if row.status_tag:
@@ -454,7 +573,9 @@ class StandingsModule(ModuleWindow):
         elif key == "nrg":
             if row.energy_pct is not None:
                 icons.battery(p, c.x + NRG_ICON_X, cy - 8, row.energy_pct)
-                p.setPen(white)
+                lvl = row.energy_pct
+                p.setPen(QColor(theme.GREEN if lvl > 50 else theme.YELLOW if lvl >= 20 else theme.RED)
+                         if self.options.get("level_colors") is True else white)  # opção: % na cor do nível
                 pct = f"{row.energy_pct:.0f}%"
                 p.setFont(fit_font(p, pct, NUM2_FONT_PX, c.w - NRG_TEXT_X - 4, True))
                 p.drawText(QRectF(c.x + NRG_TEXT_X, y, c.w - NRG_TEXT_X, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, pct)
@@ -468,13 +589,48 @@ class StandingsModule(ModuleWindow):
                 text = f"{g:+.3f}" if abs(g) >= 0.0005 else "0.000"
             p.setFont(fit_font(p, text, NUM2_FONT_PX, c.w - 8, True))
             p.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
+        elif key == "model":  # modelo do carro (LMU: nome do carro publicado pelo jogo)
+            text = row.model or (row.car.vehicle_raw or "")
+            p.save()
+            p.setClipRect(QRectF(c.x, y, c.w, ROW_H))
+            p.setPen(self._tcolor("model", theme.WHITE) if text else gray)
+            p.setFont(fit_font(p, text or "—", NUM2_FONT_PX, c.w - 6, True))
+            p.drawText(QRectF(c.x + 2, y, c.w - 4, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, text or "—")
+            p.restore()
+        elif key in ("stops", "stint", "ptrend", "integrity", "pen"):
+            self._small_stat_cell(p, key, row, c, y, rect, gray)
+        elif key == "pitreq":  # pediu parada: pílula amarela
+            if row.pit_request:
+                icons.pill(p, QRectF(c.x + (c.w - 40) / 2, y + 6, 40, ROW_H - 12), theme.YELLOW, "PIT", fg="#111111", px=12, radius=3)
+        elif key == "recent":  # melhor volta entre as últimas N voltas
+            text = row.recent_text
+            p.setPen(gray if text == "—" else self._tcolor("recent", theme.WHITE))
+            p.setFont(fit_font(p, text, NUM_FONT_PX, c.w - 8, True))
+            p.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
+        elif key == "trend":  # última volta menos a de N voltas antes: verde = ficou mais rápido, vermelho = mais lento
+            v = row.trend_s
+            if v is None:
+                p.setPen(gray)
+                text = "—"
+            else:
+                p.setPen(QColor(theme.GREEN if v < -0.0005 else theme.RED if v > 0.0005 else theme.GRAY))
+                text = f"{v:+.3f}" if abs(v) >= 0.0005 else "0.000"
+            p.setFont(fit_font(p, text, NUM2_FONT_PX, c.w - 8, True))
+            p.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
         else:  # int, gap, best, last
+            lap_style = get_standings_options(self.options).laps
             text = {"int": row.int_text, "gap": row.gap_text, "best": row.best_text, "last": row.last_text}[key]
-            if key == "best" and row.best_flag == "class" and text != "—":
+            if key == "best" and row.best_flag == "class" and text != "—" and lap_style.best_style == "pill":
                 icons.pill(p, QRectF(c.x + 2, y + 2, c.w - 4, ROW_H - 4), icons.PURPLE_BG, text,
                            fg=icons.PURPLE_FG, px=NUM_FONT_PX, radius=3, fit=True)
                 return
-            p.setPen(gray if text == "—" else white)
+            blank = text in ("—", "") or (key in ("int", "gap") and text == numfmt.leader(get_standings_options(self.options).text)
+                                          and row.pos_text in ("1", "—"))
+            p.setPen(gray if blank else self._tcolor(key, theme.WHITE))
+            if not blank and key == "best" and row.best_flag == "class" and lap_style.best_style == "text":
+                p.setPen(QColor(icons.PURPLE_FG))  # melhor da classe: texto roxo, sem pílula
+            if not blank and key == "last" and lap_style.last_colors and row.last_flag:
+                p.setPen(QColor(icons.PURPLE_FG if row.last_flag == "class" else theme.GREEN))  # roxa = melhor da classe; verde = bateu a própria
             px = NUM_FONT_PX if key in ("best", "last") else NUM2_FONT_PX
             p.setFont(fit_font(p, text, px, c.w - 8, True))  # encolhe só se não couber
             p.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)

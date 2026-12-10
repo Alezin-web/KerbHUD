@@ -152,6 +152,9 @@ class CarState:
     country: Optional[str] = None  # código ISO em minúsculas (ex.: "br", "gb-eng"); None = desconhecido
     under_yellow: Optional[bool] = None  # carro numa zona de bandeira amarela (LMU `mUnderYellow`); None = não informa
     in_session: bool = True  # False = piloto que SAIU da sessão (lembrado pelo `Roster`, mostrado apagado)
+    pit_stops: Optional[int] = None  # paradas feitas, quando o jogo informa (LMU `mNumPitstops`); None = não informa
+    penalties: Optional[int] = None  # penalidades pendentes, quando o jogo informa (LMU `mNumPenalties`)
+    pit_request: Optional[bool] = None  # pediu parada nos boxes, quando o jogo informa (LMU `mPitState` == 1; VERIFICAR no jogo)
 
 
 @dataclass

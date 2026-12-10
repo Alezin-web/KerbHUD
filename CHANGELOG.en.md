@@ -1,3 +1,50 @@
+## 0.20.0
+
+![What's new in 0.20](novidades-0.20.0.png)
+
+**New**
+* **Row colors and highlights (Standings and Relative)**, in the new **Colors** tab of the Config window:
+  * **My row color and intensity** (11 colors), and optional highlight of **direct rivals** (car ahead and behind) with their own color.
+  * **Zebra** on/off and **row background opacity** (0 to 100%).
+  * **Color of each class** (the first 4, numbered from the fastest) on the badge, stripe and number.
+  * **Text color and background per column**: name, best lap, last lap, gap and interval (Standings); name and gap (Relative).
+  * **Row theme**: dark (default), light or high contrast, and **colorblind mode** (blue/orange instead of green/red).
+* **Number and text format (Standings and Relative)**, in the new **Texts** tab of the Config window:
+  * **Gap decimals** (automatic, 1, 2 or 3) and **sign** (+/-) on or number only.
+  * **Lap time decimals** (Standings): 1:23.456, 1:23.45 or 1:23.4.
+  * **Text on the leader row** (Standings): dash, LEAD, zero or blank.
+  * **Driver name**: normal, UPPERCASE or lowercase; left, centered or right aligned; and **extra width** for the name column.
+* **Laps in Standings**, in the new **Laps** tab of the Config window and two new columns (off by default):
+  * **Recent best lap**: the best of each driver's last 3, 5 or 10 laps.
+  * **Pace change**: the last lap minus the lap N laps earlier (green = got faster, red = slower).
+  * **Colored last lap** (optional): purple when it is the class best, green when the driver beat their own best.
+  * **Class best lap**: purple pill (as always), purple text only, or no highlight.
+* **More Relative customization** (Relative Config):
+  * **Proximity highlight**: the row of the car ahead and/or behind lights up when it gets within 0.5 to 5 s (separate limits, own color); stronger the closer it is.
+  * **Approach colors**: cars closing in and pulling away get different colors, stronger the faster.
+  * **Faster-class warning** for a car arriving from behind, with the distance in meters.
+  * **Color of +1L / -1L** (cars a lap ahead or behind) of your choice.
+  * **Cars in the garage/off track** (dimmed) can be turned off; up to **10 cars** ahead and behind.
+  * **Column order** (number, name, license, iRating) and **extra row height**, without changing text size.
+* **New Standings columns** (off by default, under "Columns"):
+  * **Car model**, **pit stops**, **laps in the current stint** and **positions gained/lost in the last minute**.
+  * **Penalties** and **pit request** for each driver (LMU, which reports them) and **your car's integrity** (damage per region, level colors).
+  * Option to show the **energy (NRG) percentage** in the level color (green, yellow, red).
+  * Stops and stint are counted by KerbHUD when the game does not report them; counting starts when you join mid-session.
+* **Standings structure** (new **Structure** tab and new groups under **Columns**):
+  * **Favorites**: type names (or part of them) and `#car number` separated by commas; these drivers are **always visible** (with "…" where positions are skipped) and **highlighted** in the chosen color.
+  * **Blank line between classes** (multiclass).
+  * **Header items**: choose time, incidents, lap, number of drivers and, optionally, **SOF** and **air and track temperature**.
+  * **Different columns in practice, qualifying and race**: three column sets, switched automatically by session.
+  * **Interval (Int) with its own settings**: decimals, sign and leader text separate from the gap.
+* **Automatic profiles** (Settings > new **Automatic profiles** tab): KerbHUD switches the layout by itself according to the **game, track and car**. One rule per line, `game | track | car => layout` (an empty field matches anything; track and car match by part of the name; the most specific rule wins). The switch happens once, a few seconds after joining the session; switching the layout by hand holds until the track or car changes. Off by default.
+* **Wheel size** (Inputs Config): 100%, 125% or 150%. At the larger sizes the wheel degrees number is hidden (no room).
+* **New columns now widen the Standings:** turning a column on (from the menu or the settings) widens the window right away instead of squeezing or covering the columns already on. Turning it off shrinks it back.
+* **Compact look for the Standings** (Config > General): narrower columns, so the module is less wide.
+* **Temperature in the Relative footer:** track, air or both. (In the Standings it stays under Structure > Header items.)
+* **Track Map:** corner numbers (calculated from the track shape, counted from the start line) and a mark where each sector starts (S2, S3...). Each one can be turned on or off in the module options.
+
+
 ## 0.19.7
 
 **Fixes**

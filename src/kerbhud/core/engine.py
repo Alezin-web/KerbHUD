@@ -32,6 +32,8 @@ DEFAULT_SETTINGS = {
     "ui_hz": 60,
     "perf_rev": 1,  # revisão de desempenho já aplicada às configurações salvas (ver load_settings)
     "logo_wordmark": True,  # sem arquivo de logo: mostra o nome da fabricante em texto (false = nada)
+    "auto_profiles_enabled": False,  # troca o layout sozinho conforme jogo / pista / carro
+    "auto_profiles": "",  # regras, uma por linha: jogo | pista | carro => layout
     "my_country": None,  # ex.: "br": mostra a SUA bandeira (o LMU não informa o país dos pilotos)
     "show_window_at_startup": True,  # abre a janela principal ao iniciar (false = só o ícone da bandeja)
     "close_to_tray": True,  # fechar a janela principal = minimizar para a bandeja

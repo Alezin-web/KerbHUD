@@ -21,7 +21,7 @@ from ..core.fuelsaver import build_saver
 from ..core.liftpoints import LIGHTS, LiftAdvisor, LiftView
 from ..core.model import Inputs, Snapshot
 from ..core.slip import SLIP_COLOR, format_slip, slip_unit
-from ..core.wheels import get_wheel_image, get_wheel_style, valid_image
+from ..core.wheels import get_wheel_image, get_wheel_size, get_wheel_style, valid_image
 from ..core.viewmodel import (SHIFT_LED_COUNT, gear_label, get_shift_start, get_trace_s,
                               shift_lights, speed_unit, speed_value, steer_label)
 from . import theme
@@ -283,7 +283,10 @@ class InputsModule(ModuleWindow):
     # ---- volante --------------------------------------------------------- #
     def _wheel(self, p: QPainter, i: Inputs, live: bool) -> None:
         cx, cy = WHEEL_C
-        r = WHEEL_R
+        scale = get_wheel_size(self.options) / 100.0  # "Tamanho do volante": 100 / 125 / 150 %
+        r = WHEEL_R * scale
+        if scale > 1.0:
+            cy = 60.0  # volante maior usa a altura toda da área útil (sem o número de graus, que não cabe)
         # Com ângulo em graus (positivo = direita = horário). Sem graus, gira pelo
         # valor normalizado só como indicação visual e não mostra o número.
         angle = i.steering_deg if i.steering_deg is not None else i.steering * 180.0
@@ -303,6 +306,8 @@ class InputsModule(ModuleWindow):
         else:
             self._wheel_classic(p, r, color, sx, sy)
         p.restore()
+        if scale > 1.0:
+            return
         p.setPen(QColor(theme.WHITE if live else theme.GRAY))
         p.setFont(make_font(12, True))
         label = steer_label(i.steering_deg) if live else "--"

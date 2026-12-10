@@ -27,7 +27,7 @@ class TimesAfterLapTest(unittest.TestCase):
         from kerbhud.core.standings import TIME_COLUMNS, get_standings_options, times_hidden
         o = get_standings_options({})
         self.assertTrue(o.times_after_lap)  # padrão: ligado
-        self.assertEqual(TIME_COLUMNS, {"int", "gap", "best", "last"})
+        self.assertEqual(TIME_COLUMNS, {"int", "gap", "best", "last", "recent", "trend"})
         for st in ("Practice", "Qualify", "Lone Qualify"):
             self.assertTrue(times_hidden(self.snap(st), o))  # outros já têm tempo, eu não: ainda escondido
             self.assertFalse(times_hidden(self.snap(st, me_best=88.0), o))

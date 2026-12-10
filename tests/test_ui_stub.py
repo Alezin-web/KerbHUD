@@ -1324,6 +1324,190 @@ class TestUiWithStub(unittest.TestCase):
         self.assertIn("1:30.000", paint(88.0, off))  # completei a volta: as colunas de tempo aparecem
         self.assertIn("1:30.000", paint(None, {**off, "times_after_lap": False}))  # opção desligada: sempre
 
+    def test_row_style_paints_in_standings_and_relative(self):
+        from kerbhud.core.model import CarState, SessionState, Snapshot
+        from kerbhud.ui import theme
+        me = CarState(idx=1, driver_name="Eu Mesmo", is_player=True, best_lap=88.0, position=2, class_name="GT3")
+        a = CarState(idx=2, driver_name="Piloto A", best_lap=87.0, position=1, class_name="GT3")
+        b = CarState(idx=3, driver_name="Piloto B", best_lap=90.0, position=3, class_name="GT3")
+        snap = Snapshot(connected=True, session=SessionState(session_type="Race"), cars=[a, me, b], player_idx=1)
+        base = {"hide_until_timed": False}
+        for opts in ({}, {"row_theme": "light", "colorblind": True, "rivals": True, "me_color": "blue",
+                         "zebra": False, "bg_alpha": 30, "class_color_1": "pink", "col_color_name": "cyan",
+                         "col_bg_best": "purple", "col_color_best": "green"}):
+            win = self.modules.create_module("standings")
+            win.options = {**base, **opts}
+            win.snapshot = snap
+            p = MagicMock()
+            win.paint_content(p, 1400.0, 700.0)
+            self.assertIn("Eu Mesmo", self._texts(p))
+            self.assertEqual(theme.WHITE, "#f4f4f5")  # o tema volta ao normal depois do desenho
+        # rivais: as linhas vizinhas da minha (carro da frente e de trás) são marcadas
+        win = self.modules.create_module("standings")
+        win.options = {**base, "rivals": True}
+        win.snapshot = snap
+        win.paint_content(MagicMock(), 1400.0, 700.0)
+        self.assertEqual(len(win._rivals), 2)
+        win.options = base
+        win.paint_content(MagicMock(), 1400.0, 700.0)
+        self.assertEqual(win._rivals, set())
+        # Relative
+        T4 = self._rel_helpers()
+        s = T4.rel_snap(irating=2200, license_class="A", license_sr=3.4, others=[
+            {"idx": 1, "pct": 0.52, "driver_name": "Fulano", "irating": 6400, "license_class": "A", "license_sr": 2.2},
+            {"idx": 2, "pct": 0.48, "driver_name": "Beltrano", "irating": 3000, "license_class": "B", "license_sr": 1.2}])
+        win = self.modules.create_module("relative")
+        win.snapshot = s
+        win.options = {"rivals": True, "row_theme": "contrast", "me_color": "green", "col_color_name": "yellow",
+                       "col_bg_gap": "blue", "class_color_1": "red"}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertIn("Fulano", self._texts(p))
+        self.assertEqual(len(win._rivals), 2)
+        self.assertEqual(theme.WHITE, "#f4f4f5")
+
+    def test_text_format_paints_in_standings_and_relative(self):
+        from kerbhud.core.model import CarState, SessionState, Snapshot
+        cars = [CarState(idx=i, driver_name=n, position=i, class_name="GT3", best_lap=80.0 + i, last_lap=81.0 + i,
+                         gap_leader=g, car_number=str(i), is_player=(i == 1))
+                for i, (n, g) in enumerate((("Ana Silva", 0.0), ("Beto Souza", 1.2345)), start=1)]
+        snap = Snapshot(connected=True, session=SessionState(session_type="Race"), cars=cars, player_idx=1)
+        win = self.modules.create_module("standings")
+        win.snapshot = snap
+        win.options = {"leader_text": "lead", "gap_decimals": "2", "gap_sign": "none", "lap_decimals": 2,
+                       "name_case": "upper", "name_align": "center", "name_extra": 50}
+        p = MagicMock()
+        win.paint_content(p, 1400.0, 700.0)
+        t = self._texts(p)
+        self.assertIn("ANA SILVA", t)
+        self.assertIn("LEAD", t)
+        self.assertIn("1.23", t)
+        self.assertIn("1:21.00", t)
+        T4 = self._rel_helpers()
+        s = T4.rel_snap(irating=2200, license_class="A", license_sr=3.4, others=[
+            {"idx": 1, "pct": 0.52, "driver_name": "Fulano de Tal", "irating": 6400, "license_class": "A", "license_sr": 2.2}])
+        rel = self.modules.create_module("relative")
+        rel.snapshot = s
+        rel.options = {"name_case": "lower", "name_align": "right", "gap_sign": "none", "name_extra": 30}
+        p = MagicMock(); rel.paint_content(p, *rel.design_size())
+        self.assertIn("fulano de tal", self._texts(p))
+        self.assertGreater(rel.design_size()[0], 650.0)
+
+    def test_lap_columns_and_colors_paint_in_standings(self):
+        from kerbhud.core.model import CarState, SessionState, Snapshot
+        win = self.modules.create_module("standings")
+        win.options = {"columns": {"recent": True, "trend": True}, "recent_laps": 3, "last_colors": True,
+                       "best_style": "text", "hide_until_timed": False}
+        p = None
+        for l1, l2 in ((92.0, 93.0), (91.0, 92.5), (93.0, 92.0), (90.0, 92.2)):
+            cars = [CarState(idx=1, driver_name="Eu Mesmo", is_player=True, position=1, class_name="GT3", last_lap=l1,
+                             best_lap=min(l1, 91.0), car_number="1"),
+                    CarState(idx=2, driver_name="Outro", position=2, class_name="GT3", last_lap=l2, best_lap=92.0, car_number="2")]
+            win.snapshot = Snapshot(connected=True, session=SessionState(session_type="Race", track_name="Spa"),
+                                    cars=cars, player_idx=1)
+            p = MagicMock()
+            win.paint_content(p, 1700.0, 700.0)
+        t = self._texts(p)
+        self.assertIn("1:30.000", t)  # melhor entre as últimas 3 e última volta
+        self.assertIn("-2.000", t)  # variação em 3 voltas (90 - 92)
+        self.assertIn("Best 3", t)
+        self.assertIn("Δ 3L", t)
+        win.options = {**win.options, "best_style": "off", "last_colors": False}
+        win.paint_content(MagicMock(), 1700.0, 700.0)
+
+    def test_relative_extra_options_paint(self):
+        from kerbhud.core.relative import BLOCKS, DESIGN_W
+        from kerbhud.ui import relative_module as rm
+        T4 = self._rel_helpers()
+        # geometria: a ordem padrão é a de sempre; trocar a ordem mexe nas posições e nunca sobrepõe
+        g = rm.geo_for(False)
+        self.assertEqual((g.num_x, g.name_x, g.lic_x, g.ir_x), (44.0, 102.0, g.name_x + g.name_w + 4, g.lic_x + g.lic_w + 4))
+        self.assertAlmostEqual(g.ir_x + g.ir_w + 4.0, g.gap_x)
+        g2 = rm.geo_for(False, 0.0, ("irating", "license", "name", "num"))
+        self.assertLess(g2.ir_x, g2.lic_x)
+        self.assertLess(g2.lic_x, g2.name_x)
+        self.assertLess(g2.name_x, g2.num_x)
+        self.assertGreater(g2.name_w, 100.0)
+        self.assertAlmostEqual(g2.num_x + 58.0 + 4.0, g2.gap_x, delta=40.0)
+        self.assertEqual(rm.geo_for(True).name_x, 84.0)
+        # desenho com tudo ligado
+        s = T4.rel_snap(irating=2200, license_class="A", license_sr=3.4, others=[
+            {"idx": 1, "pct": 0.505, "driver_name": "Perto da Frente"},
+            {"idx": 2, "pct": 0.497, "driver_name": "Rapido Atras", "cls": "GTP"},
+            {"idx": 3, "pct": 0.47, "driver_name": "Longe Atras"}])
+        win = self.modules.create_module("relative")
+        win.snapshot = s
+        win.options = {"prox_ahead_s": 5.0, "prox_behind_s": 5.0, "approach": True, "class_warning": True,
+                       "class_warn_s": 10.0, "lapdiff_plus_color": "green", "row_extra": 12, "show_absent": False,
+                       "block_order": ["name", "num", "irating", "license"], "ahead": 4, "behind": 4}
+        old_h = rm.ROW_H
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertEqual(rm.ROW_H, old_h)  # a altura escolhida vale só durante o desenho
+        self.assertIn("Perto da Frente", self._texts(p))
+        _, h_extra = win.layout_size(DESIGN_W, 10000.0)
+        win.options = {}
+        _, h_base = win.layout_size(DESIGN_W, 10000.0)
+        self.assertGreater(h_extra, h_base)
+        self.assertEqual(rm.ROW_H, old_h)
+
+    def test_new_standings_columns_paint(self):
+        from kerbhud.core.model import CarDamage, CarState, CarStatus, SessionState, Snapshot
+        win = self.modules.create_module("standings")
+        win.options = {"columns": {k: True for k in ("model", "stops", "stint", "pen", "pitreq", "integrity", "ptrend", "nrg")},
+                       "level_colors": True, "hide_until_timed": False}
+        p = None
+        for t, pos in ((0.0, 4), (30.0, 3)):
+            cars = [CarState(idx=1, driver_name="Eu Mesmo", is_player=True, position=pos, class_name="GT3", laps_completed=5,
+                             car_model="Porsche 911 GT3 R", pit_stops=2, penalties=1, pit_request=True, energy_pct=18.0,
+                             car_number="1"),
+                    CarState(idx=2, driver_name="Outro", position=1, class_name="GT3", laps_completed=5, car_number="2",
+                             vehicle_raw="Ferrari 296", status=CarStatus.PITS)]
+            snap = Snapshot(connected=True, session=SessionState(session_type="Race", track_name="Spa"), cars=cars,
+                            player_idx=1, damage=CarDamage(zones=[2, 2, 0, 0, 0, 0, 0, 0]))
+            snap.timestamp = t
+            win.snapshot = snap
+            p = MagicMock()
+            win.paint_content(p, 2400.0, 700.0)
+        t = self._texts(p)
+        for expected in ("Porsche 911 GT3 R", "Ferrari 296", "2", "1", "75%", "▲1", "PIT", "Stops", "Stint", "Dmg"):
+            self.assertIn(expected, t)
+
+    def test_standings_structure_options_paint(self):
+        from kerbhud.core.model import CarState, SessionState, Snapshot, WeatherState
+        cars = [CarState(idx=i, driver_name=f"Pilot{i}", position=i, class_name="GT3", car_number=str(i), laps_completed=3,
+                         best_lap=80.0 + i, last_lap=81.0, gap_leader=float(i), is_player=(i == 1)) for i in range(1, 13)]
+        cars += [CarState(idx=100, driver_name="Gtp Um", position=13, class_name="GTP", car_number="100", laps_completed=3,
+                          best_lap=79.0, last_lap=80.0, gap_leader=9.0)]
+        snap = Snapshot(connected=True, session=SessionState(session_type="Race", track_name="Spa"), cars=cars, player_idx=1,
+                        weather=WeatherState(air_c=21.0, track_c=33.0))
+        win = self.modules.create_module("standings")
+        win.snapshot = snap
+        win.options = {"favorites": "pilot11", "group_gap": True, "top_rows": 1, "around_rows": 1, "fav_color": "green",
+                       "header_items": {"time": False, "sof": True, "air": True, "track": True},
+                       "session_columns": True, "columns_race": {"gap": False, "model": True, "tire": False},
+                       "int_decimals": "1", "int_sign": "none"}
+        p = MagicMock()
+        win.paint_content(p, 1700.0, 800.0)
+        t = self._texts(p)
+        self.assertIn("Pilot11", t)  # favorito longe do topo continua visível
+        self.assertIn("21°C", t)
+        self.assertIn("33°C", t)
+        self.assertNotIn("Gap", t)  # a coluna Gap está desligada para corrida
+        win.options = {**win.options, "session_columns": False}
+        win.paint_content(MagicMock(), 1700.0, 800.0)
+
+    def test_wheel_size_option_paints_bigger_wheel_without_degrees(self):
+        win = self.modules.create_module("inputs")
+        win.snapshot = self._live_snapshot()
+        win.options = {}
+        p = MagicMock(); win.paint_content(p, 620.0, 112.0)
+        base = self._texts(p)
+        win.options = {"wheel_size": 150}
+        p2 = MagicMock(); win.paint_content(p2, 620.0, 112.0)
+        big = self._texts(p2)
+        self.assertEqual(len(big), len(base) - 1)  # só o número de graus do volante some
+        win.options = {"wheel_size": 125, "wheel_style": "gt"}
+        win.paint_content(MagicMock(), 620.0, 112.0)
+
     def test_standings_time_columns_animate_in_when_they_appear(self):
         from kerbhud.core.model import CarState, SessionState, Snapshot
         from kerbhud.ui import standings_module as sm
@@ -2539,7 +2723,7 @@ class TestUiWithStub(unittest.TestCase):
         win.snapshot = T4.rel_snap(others=[{"idx": 1, "pct": 0.52, "driver_name": "Ana Silva"}])
         seen = []
         from unittest import mock
-        with mock.patch.object(rm.RelativeModule, "_footer", staticmethod(lambda p, w, y, view, opts=None: seen.append(y))):
+        with mock.patch.object(rm.RelativeModule, "_footer", staticmethod(lambda p, w, y, view, opts=None, temps="": seen.append(y))):
             p = MagicMock(); win.paint_content(p, *win.design_size())
         self.assertEqual(seen, [rc.HEADER_H + 2 * rc.ROW_H])  # 1 carro + eu, sem linhas vazias
         t = self._texts(p)
@@ -2936,6 +3120,43 @@ class TestUiWithStub(unittest.TestCase):
         d._t0 = time.monotonic() - 15.0
         tm.update_snapshot(d.poll())
         self.assertEqual(tm._spans, [])
+
+    def test_trackmap_draws_corner_numbers_and_sector_marks_and_options_hide_them(self):
+        import math
+        from kerbhud.core.trackmap import TrackShape
+        tm = self.modules.create_module("trackmap")
+        pts = []
+        for i in range(400):
+            t = 2 * math.pi * i / 400
+            c, s_ = math.cos(t), math.sin(t)
+            pts.append((300 * math.copysign(abs(c) ** 0.5, c), 120 * math.copysign(abs(s_) ** 0.5, s_)))
+        shape = TrackShape("k", "x", pts)
+        tm._starts = [0.0, 1 / 3, 2 / 3]
+        p = MagicMock(); tm._draw_track(p, 500, 300, shape, None)
+        t = self._texts(p)
+        for lab in ("1", "2", "3", "4", "S2", "S3"):
+            self.assertIn(lab, t)
+        tm.options = {"show_corners": False, "show_sectors": False}
+        p = MagicMock(); tm._draw_track(p, 500, 300, shape, None)
+        t = self._texts(p)
+        self.assertNotIn("S2", t)
+        self.assertNotIn("1", t)
+
+    def test_relative_footer_shows_temperatures_when_asked(self):
+        from kerbhud.providers.demo import DemoProvider as _DP
+        import time
+        win = self.modules.create_module("relative")
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 20
+        snap = d.poll()
+        snap.weather.track_c, snap.weather.air_c = 33.0, 24.0
+        win.options = {"temps": "both"}
+        win.update_snapshot(snap)
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertTrue(any("Trk" in x and "Air" in x for x in self._texts(p)))
+        win.options = {}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertFalse(any("Trk" in x for x in self._texts(p)))
 
     def test_part8_stint_module(self):
         from kerbhud.providers.demo import DemoProvider as _DP

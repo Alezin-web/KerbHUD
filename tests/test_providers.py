@@ -110,6 +110,9 @@ def make_lmu_memory(n=3, player=1, with_telem=True):
         v.mLapDist = 1000.0 * (n - i)
         v.mIsPlayer = (i == player)
         v.mInPits = (i == 2)
+        v.mNumPitstops = i + 1
+        v.mNumPenalties = i
+        v.mPitState = 1 if i == 0 else 0
         v.mPos.x, v.mPos.z = 10.0 * i, -5.0 * i
     t = obj.telemetry
     t.activeVehicles = n
@@ -186,6 +189,14 @@ class TestLmu(unittest.TestCase):
         self.assertEqual(i.shift_source, "derived")
         self.assertEqual(snap.profile.source, ProfileSource.UNAVAILABLE)
         self.assertNotIn("profile_ranks", snap.capabilities)
+
+    def test_per_car_stops_penalties_and_pit_request(self):
+        p = LmuProvider(opener=lambda: BytesMapping(make_lmu_memory()))
+        p.connect()
+        cars = p.poll().cars
+        self.assertEqual([c.pit_stops for c in cars], [1, 2, 3])
+        self.assertEqual([c.penalties for c in cars], [0, 1, 2])
+        self.assertEqual([c.pit_request for c in cars], [True, False, False])
 
     def test_stale_memory_sends_idle_snapshot_once(self):
         t = [100.0]

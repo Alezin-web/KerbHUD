@@ -25,18 +25,24 @@ from .classes import class_style, license_color
 from .irating import IR_STYLES, format_ir, projected_changes, sof
 from .model import CarState, CarStatus, Snapshot
 from .sessioninfo import SessionBar, build_session_bar
+from . import carstats, laphistory, numfmt, standings_struct
 from .textfmt import format_gap, format_laptime, format_remaining, is_race  # noqa: F401 (reexportados)
 
 T = TypeVar("T")
 
 # ---- opções ------------------------------------------------------------- #
-COLUMN_KEYS = ("flag", "status", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "lastdiff", "nrg")
+COLUMN_KEYS = ("flag", "status", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "lastdiff", "recent", "trend", "model", "stops", "stint", "pen",
+               "pitreq", "integrity", "ptrend", "nrg")
 COLUMN_LABELS = {"flag": "Bandeira (país)", "status": "Status (PIT, OUT, GAR...)", "license": "Licença / iRating", "brand": "Marca do carro", "delta": "Posições ganhas",
                  "tire": "Pneu", "laps": "Voltas completadas", "int": "Int (para o da frente)", "gap": "Gap (para o líder)",
                  "best": "Melhor volta", "last": "Última volta", "lastdiff": "Ganho/perda da última volta (contra a melhor)",
+                 "model": "Modelo do carro", "stops": "Paradas nos boxes", "stint": "Voltas no stint atual",
+                 "pen": "Penalidades", "pitreq": "Pedido de parada nos boxes", "integrity": "Integridade do carro (só o seu)",
+                 "ptrend": "Posições ganhas/perdidas no último minuto",
+                 "recent": "Melhor volta recente (últimas N voltas)", "trend": "Variação do ritmo em N voltas",
                  "nrg": "Energia (NRG)"}
 ORDER_LABELS = {"pos": "Posição", "num": "Número", "name": "Nome do piloto", **COLUMN_LABELS}
-DEFAULT_COLUMNS = frozenset(COLUMN_KEYS) - {"lastdiff"}  # o ganho/perda da última volta é opcional (desligado)
+DEFAULT_COLUMNS = frozenset(COLUMN_KEYS) - {"lastdiff", "recent", "trend", "model", "stops", "stint", "pen", "pitreq", "integrity", "ptrend"}  # o ganho/perda da última volta é opcional (desligado)
 SESSION_STYLES = ("icon", "name", "both")
 TIRE_STYLES = ("ring", "classic", "letters")  # anel fino, anel com letra ou só as letras (MMMM)
 TIRE_LETTERS_W = 66.0  # largura da coluna do pneu no estilo de letras (4 letras)
@@ -58,7 +64,13 @@ NUM2_FONT_PX = 21.0  # voltas, Int, Gap e NRG: colunas mais estreitas, um pouco 
 # (que ainda comporta ~24 letras) e da licença.
 STATUS_W = 40.0  # coluna do status (PIT/OUT/GAR...): sai da largura do nome, então o módulo não fica mais largo
 WIDTHS = {"pos": 34.0, "num": 62.0, "flag": 36.0, "status": STATUS_W, "license": 100.0, "brand": 40.0, "delta": 46.0, "tire": 36.0,
-          "laps": 44.0, "int": 76.0, "gap": 76.0, "best": 100.0, "last": 100.0, "lastdiff": 84.0, "nrg": 112.0}
+          "laps": 44.0, "int": 76.0, "gap": 76.0, "best": 100.0, "last": 100.0, "lastdiff": 84.0, "recent": 100.0, "trend": 84.0, "model": 170.0, "stops": 52.0, "stint": 56.0, "pen": 48.0,
+          "pitreq": 56.0, "integrity": 74.0, "ptrend": 66.0, "nrg": 112.0}
+# Visual compacto (opção "compact"): colunas mais estreitas (o texto não muda de tamanho; os números maiores ainda cabem).
+COMPACT_WIDTHS = {"pos": 30.0, "num": 54.0, "flag": 30.0, "status": 38.0, "license": 100.0, "brand": 34.0, "delta": 40.0, "tire": 32.0,
+                  "laps": 38.0, "int": 68.0, "gap": 68.0, "best": 94.0, "last": 94.0, "lastdiff": 76.0, "recent": 94.0, "trend": 76.0,
+                  "model": 120.0, "stops": 44.0, "stint": 48.0, "pen": 42.0, "pitreq": 48.0, "integrity": 64.0, "ptrend": 56.0, "nrg": 100.0}
+COMPACT_NAME_W = 214.0
 INFO_FONT_PX = 21.0  # barra superior: tempo, incidentes, volta e quantidade de pilotos
 INFO_LABEL_PX = 18.0  # "Lap"
 INFO_BADGE_R, INFO_HELMET_PX = 12.5, 22.0  # inicial da sessão (R/Q/P) e capacete
@@ -68,14 +80,15 @@ NRG_ICON_X = 14.0  # bateria afastada do texto da coluna Last (que termina colad
 NRG_TEXT_X = 56.0  # porcentagem logo depois da bateria (34 de largura + polo)
 ALIGN = {"pos": "center", "num": "center", "flag": "center", "status": "center", "name": "left", "license": "left", "brand": "center",
          "delta": "center", "tire": "center", "laps": "center", "int": "right", "gap": "right", "best": "right",
-         "last": "right", "lastdiff": "right", "nrg": "left"}
+         "last": "right", "lastdiff": "right", "recent": "right", "trend": "right", "model": "left", "stops": "center", "stint": "center", "pen": "center",
+         "pitreq": "center", "integrity": "center", "ptrend": "center", "nrg": "left"}
 SR_W = 44.0  # largura extra da coluna de licença quando o SR (pontos) é mostrado
 IR_DELTA_W = 36.0  # largura extra da coluna de licença para a variação de iRating
-ORDER = ("pos", "num", "flag", "name", "status", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "lastdiff",
-         "nrg")  # ordem padrão; a pessoa pode reordenar (opção `column_order`)
+ORDER = ("pos", "num", "flag", "name", "status", "license", "brand", "delta", "tire", "laps", "int", "gap", "best", "last", "lastdiff", "recent", "trend", "model", "stops", "stint", "pen", "pitreq",
+         "integrity", "ptrend", "nrg")  # ordem padrão; a pessoa pode reordenar (opção `column_order`)
 ALWAYS = ("pos", "num", "name")
 # Colunas que somem PRIMEIRO quando a janela fica estreita (a fonte nunca encolhe): da menos à mais essencial.
-DROP_ORDER = ("nrg", "lastdiff", "laps", "tire", "delta", "brand", "status", "license", "flag", "last", "best", "int", "gap")
+DROP_ORDER = ("nrg", "model", "ptrend", "integrity", "pitreq", "pen", "stint", "stops", "trend", "recent", "lastdiff", "laps", "tire", "delta", "brand", "status", "license", "flag", "last", "best", "int", "gap")
 MIN_ROWS = 4
 MAX_AUTO_ROWS = 40
 
@@ -106,6 +119,10 @@ class StandingsOptions:
     show_left: bool = True  # pilotos que SAÍRAM da sessão continuam na lista, apagados (OUT); desligado: somem (o piloto local fica)
     ir_anim: bool = True  # anima a variação projetada de iRating (número rola até o valor novo + pulso verde/vermelho)
     times_after_lap: bool = True  # treino/qualy: colunas de tempo (melhor, última, int, gap) só depois da minha 1ª volta
+    text: numfmt.TextFormat = numfmt.TextFormat()  # casas decimais, sinal, texto do líder, nome (aba "Textos")
+    laps: laphistory.LapStyle = laphistory.LapStyle()  # N voltas recentes, última volta colorida, estilo da melhor
+    struct: standings_struct.StructOpts = standings_struct.StructOpts()  # favoritos, espaço entre classes, cabeçalho, sessões
+    compact: bool = False  # visual compacto: colunas mais estreitas (módulo menos largo)
 
     @property
     def header_factor(self) -> float:
@@ -158,7 +175,9 @@ def get_standings_options(options: dict) -> StandingsOptions:
                             o.get("class_sof", False) is True,
                             o.get("show_left", True) is not False,
                             o.get("ir_anim", True) is not False,
-                            o.get("times_after_lap", True) is not False)
+                            o.get("times_after_lap", True) is not False,
+                            numfmt.get_text_format(o), laphistory.get_lap_style(o),
+                            standings_struct.get_struct(o, COLUMN_KEYS, DEFAULT_COLUMNS), o.get("compact") is True)
 
 
 def sanitize_order(raw) -> tuple:
@@ -188,9 +207,10 @@ def column_layout(opts: StandingsOptions) -> list[ColumnSpec]:
     out: list[ColumnSpec] = []
     for key in opts.order:
         if key == "name":
-            w = NAME_W - STATUS_W if "status" in opts.columns else NAME_W  # com a coluna de status, o nome cede a largura dela
+            base = COMPACT_NAME_W if opts.compact else NAME_W
+            w = (base - STATUS_W if "status" in opts.columns else base) + opts.text.name_extra  # status cede largura ao nome; extra = opção
         elif key in ALWAYS or key in opts.columns:
-            w = TIRE_LETTERS_W if (key == "tire" and opts.tire_style == "letters") else WIDTHS[key]
+            w = TIRE_LETTERS_W if (key == "tire" and opts.tire_style == "letters") else (COMPACT_WIDTHS if opts.compact else WIDTHS)[key]
             if key == "license" and opts.show_ir_delta:
                 w += IR_DELTA_W
             if key == "license" and opts.show_sr:
@@ -217,7 +237,7 @@ def columns_width(cols: list[ColumnSpec]) -> float:
     return cols[-1].x + cols[-1].w + PAD
 
 
-TIME_COLUMNS = frozenset({"int", "gap", "best", "last"})  # colunas de tempo de volta (somem até eu completar uma volta)
+TIME_COLUMNS = frozenset({"int", "gap", "best", "last", "recent", "trend"})  # colunas de tempo de volta (somem até eu completar uma volta)
 
 
 def times_hidden(snap: Snapshot, opts: StandingsOptions) -> bool:
@@ -286,6 +306,16 @@ class StandingsRow:
     last_gain: Optional[float] = None  # última volta menos a melhor que o carro tinha ANTES dela (s; negativo = melhorou)
     tire_rear: Optional[str] = None  # composto do pneu de trás, só quando o jogo informa e é diferente do da frente
     tire_letters: str = ""  # estilo de letras: 4 letras (frente, frente, trás, trás), ex.: "MMMM" ou "HHMM"
+    last_flag: str = ""  # "" | "class" (última volta = a melhor da classe) | "pb" (bateu a própria melhor volta)
+    recent_text: str = "—"  # melhor volta entre as últimas N
+    trend_s: Optional[float] = None  # última volta menos a de N voltas antes (s; negativo = ficou mais rápido)
+    stops: Optional[int] = None  # paradas nos boxes (do jogo, ou contadas pelo KerbHUD)
+    stint_laps: Optional[int] = None  # voltas completadas desde a última saída dos boxes
+    penalties: Optional[int] = None  # penalidades pendentes (só quando o jogo informa)
+    pit_request: Optional[bool] = None  # pediu parada (só quando o jogo informa)
+    integrity: Optional[float] = None  # 0..100, só o carro do piloto local (dano por região); None = desconhecido
+    pos_gain: Optional[int] = None  # posições ganhas (+) / perdidas (-) no último minuto
+    favorite: bool = False  # piloto favorito (opção "Favoritos"): destacado e sempre visível
 
 
 @dataclass
@@ -313,7 +343,12 @@ class Group:
         return self.total if self.total is not None else len(self.rows)
 
 
-Line = Union[StandingsRow, HeaderLine, None]  # None = corte (reticências)
+class Spacer:
+    """Linha em branco entre classes (opção "Espaço entre as classes")."""
+
+
+SPACER = Spacer()
+Line = Union[StandingsRow, HeaderLine, Spacer, None]  # None = corte (reticências)
 
 
 @dataclass
@@ -348,14 +383,14 @@ _TAGS = {CarStatus.PITS: "PIT", CarStatus.OUT: "OUT", CarStatus.DISQUALIFIED: "D
          CarStatus.FINISHED: "FIN", CarStatus.GARAGE: "GAR"}
 
 
-def _delta_text(car: CarState, ref: CarState) -> str:
+def _delta_text(car: CarState, ref: CarState, tf: numfmt.TextFormat = numfmt.TextFormat()) -> str:
     """Atraso de `car` em relação a `ref` (voltas ou segundos), usando só dados da corrida."""
     laps = max(0, (car.laps_behind_leader or 0) - (ref.laps_behind_leader or 0))
     if laps > 0:
-        return format_gap(None, laps)
+        return numfmt.gap(None, laps, tf)
     if car.gap_leader is None or ref.gap_leader is None:
         return "—"
-    return format_gap(car.gap_leader - ref.gap_leader)
+    return numfmt.gap(car.gap_leader - ref.gap_leader, 0, tf)
 
 
 def ir_deltas(cars: Sequence[CarState]) -> dict[int, int]:
@@ -481,6 +516,15 @@ class LapGainTracker:
         return self._gain
 
 
+def car_integrity(snap: Snapshot) -> Optional[float]:
+    """Integridade do carro do piloto (100 = sem dano) a partir do dano por região (LMU). Sem dado, None."""
+    d = snap.damage
+    zones = d.zones if d is not None else None
+    if not zones:
+        return None
+    return round(100.0 * (1.0 - sum(min(max(int(z), 0), 2) for z in zones) / (2.0 * len(zones))), 1)
+
+
 def lap_time(c: CarState) -> Optional[float]:
     """Tempo de volta que classifica o carro em treino/qualy (melhor volta, senão a última)."""
     return c.best_lap or c.last_lap or None
@@ -502,7 +546,9 @@ def ranked_by_time(cars: Sequence[CarState]) -> list[CarState]:
 
 
 def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optional[dict[int, int]] = None,
-                    flags: Optional[FlagResolver] = None, gains: Optional[dict] = None) -> StandingsView:
+                    flags: Optional[FlagResolver] = None, gains: Optional[dict] = None,
+                    hist: Optional[laphistory.LapHistory] = None,
+                    stats: Optional[carstats.CarStats] = None) -> StandingsView:
     race = is_race(snap.session.session_type)
     view = StandingsView(scope=opts.scope, mode="race" if race else "best", bar=build_session_bar(snap))
     pos_changes = pos_changes or {}
@@ -536,6 +582,11 @@ def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optiona
     if opts.scope == "class" and me is not None:
         ordered = [(k, v) for k, v in ordered if k == me.class_name]
     single = len(ordered) == 1
+    tf = opts.text
+    tfi = numfmt.for_interval(tf)  # intervalo (Int): pode ter casas/sinal/texto do líder próprios
+    tf_leader = numfmt.leader(tf)
+    tfi_leader = numfmt.leader(tfi)
+    favs = opts.struct.favorites
 
     for class_name, cars in ordered:
         style = class_style(class_name, next((c.class_color for c in cars if c.class_color), None), snap.sim)
@@ -545,16 +596,16 @@ def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optiona
         for i, c in enumerate(cars):
             prev = cars[i - 1] if i > 0 else None
             if race:
-                gap = "—" if i == 0 else _delta_text(c, cars[0])
-                inter = "—" if prev is None else _delta_text(c, prev)
+                gap = tf_leader if i == 0 else _delta_text(c, cars[0], tf)
+                inter = tfi_leader if prev is None else _delta_text(c, prev, tfi)
                 if prev is not None and inter == "—" and single and c.gap_ahead is not None:
-                    inter = format_gap(c.gap_ahead)
+                    inter = numfmt.gap(c.gap_ahead, 0, tfi)
             else:
                 gap = inter = "—"
                 if c.best_lap and ref_best is not None and c.best_lap > ref_best + 1e-9:
-                    gap = format_gap(c.best_lap - ref_best)
+                    gap = numfmt.gap(c.best_lap - ref_best, 0, tf)
                 if prev is not None and prev.best_lap and c.best_lap and c.best_lap >= prev.best_lap:
-                    inter = format_gap(c.best_lap - prev.best_lap)
+                    inter = numfmt.gap(c.best_lap - prev.best_lap, 0, tfi)
             flag = "class" if (c.best_lap and ref_best is not None and abs(c.best_lap - ref_best) < 1e-9) else ""
             if c.status == CarStatus.FINISHED and not c.in_session:
                 dim = "left"  # terminou e já saiu (iRacing, fim da corrida): apagado, mas menos que quem abandonou
@@ -568,7 +619,8 @@ def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optiona
                 dim = "none"
             group.rows.append(StandingsRow(
                 car=c, pos_text="—" if not c.position else str(c.class_position or (i + 1)), class_label=style.label,
-                class_color=style.color, number_text=c.car_number or "", name=c.driver_name,
+                class_color=style.color, number_text=c.car_number or "",
+                name=numfmt.name_case(c.driver_name, tf.name_case),
                 model=c.car_model or "", license_class=c.license_class or "",
                 license_sr_text=f"{c.license_sr:.1f}" if c.license_sr is not None else "",
                 irating_text=format_ir(c.irating) if c.irating is not None else "",
@@ -576,10 +628,20 @@ def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optiona
                 country=flags.code_for(c) if flags else c.country,
                 laps_text="" if c.laps_completed is None else str(c.laps_completed),
                 pos_change=pos_changes.get(c.idx), tire=c.tire, int_text=inter, gap_text=gap,
-                best_text=format_laptime(c.best_lap), last_text=format_laptime(c.last_lap),
+                best_text=numfmt.laptime(c.best_lap, tf.lap_decimals), last_text=numfmt.laptime(c.last_lap, tf.lap_decimals),
                 energy_pct=c.energy_pct, status_tag=_TAGS.get(c.status, ""), is_player=c.is_player,
                 dim=dim, best_flag=flag,
                 last_gain=(gains or {}).get(c.idx),
+                last_flag=("class" if (c.last_lap and ref_best is not None and abs(c.last_lap - ref_best) < 1e-9)
+                           else "pb" if ((gains or {}).get(c.idx) is not None and (gains or {})[c.idx] < -0.0005) else ""),
+                recent_text=numfmt.laptime(hist.recent_best(c.idx, opts.laps.recent_laps), tf.lap_decimals) if hist else "—",
+                trend_s=hist.change(c.idx, opts.laps.recent_laps) if hist else None,
+                stops=stats.stops(c) if stats else c.pit_stops,
+                stint_laps=stats.stint_laps(c) if stats else None,
+                penalties=c.penalties, pit_request=c.pit_request,
+                integrity=car_integrity(snap) if c.is_player else None,
+                pos_gain=stats.pos_change(c, snap.timestamp) if stats else None,
+                favorite=standings_struct.is_favorite(c, favs),
                 tire_rear=(c.tire_rear if opts.tire_axles and c.tire_rear and c.tire_rear != c.tire else None),
                 tire_letters=tire_letters(c) if (opts.tire_style == "letters" and c.tire) else "",
                 badge=(badges.slug(snap.profile.contact_badge) if c.is_player and snap.profile.contact_badge
@@ -653,15 +715,35 @@ def select_lines_by_counts(groups: list[Group], max_lines: int, opts: StandingsO
             if opts.other_top <= 0 and opts.other_around <= 0:
                 continue  # sem carros de outras classes: nem o cabeçalho aparece
             shown = select_other_class(g, me.car.position, opts.other_top, opts.other_around)
+        if k > 0 and opts.struct.group_gap:
+            lines.append(SPACER)
         lines.append(HeaderLine(g.label, g.color, g.header_count, g.sof))
-        lines.extend(shown)
+        lines.extend(merge_favorites(g, shown) if opts.struct.favorites else shown)
     while len(lines) > max_lines:
         idx = next((i for i in range(len(lines) - 1, -1, -1)
-                    if not (isinstance(lines[i], StandingsRow) and lines[i].is_player)), None)
+                    if not (isinstance(lines[i], StandingsRow) and (lines[i].is_player or lines[i].favorite))), None)
         if idx is None:
             break
         lines.pop(idx)
     return lines
+
+
+def merge_favorites(g: Group, shown: list) -> list:
+    """Garante os favoritos visíveis: entram na ordem da classe, com "…" (None) onde a sequência pula posições."""
+    sel = {id(r) for r in shown if r is not None}
+    extra = [r for r in g.rows if r.favorite and id(r) not in sel]
+    if not extra:
+        return shown
+    order = {id(r): i for i, r in enumerate(g.rows)}
+    rows = sorted([r for r in shown if r is not None] + extra, key=lambda r: order[id(r)])
+    out: list = []
+    prev = None
+    for r in rows:
+        if prev is not None and order[id(r)] != prev + 1:
+            out.append(None)
+        out.append(r)
+        prev = order[id(r)]
+    return out
 
 
 def select_lines(groups: list[Group], max_lines: int, top: int = 3) -> list[Line]:

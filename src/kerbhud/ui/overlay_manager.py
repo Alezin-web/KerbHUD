@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from typing import Optional
 
+import copy
 import time
 
 from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 
 from ..core import brands, spotter, visibility, winapi
+from ..core.autoprofile import AutoProfileSwitcher, parse_rules
 from ..core.log import get_logger
 from ..core.paths import config_dir
 from ..core.engine import Engine
@@ -43,6 +45,8 @@ class OverlayManager(QObject):
         self.edit_mode = False
         self.overlay_visible = True
         self._last_snap: Optional[Snapshot] = None
+        self._auto = AutoProfileSwitcher()  # perfis automáticos (jogo / pista / carro -> layout)
+        self._auto_text, self._auto_rules = None, []
 
         self._tick = QTimer(self)
         self._tick.setTimerType(Qt.PreciseTimer)  # o padrão (grosso) tem erro de vários ms e deixa o ritmo irregular
@@ -307,10 +311,12 @@ class OverlayManager(QObject):
     def set_column(self, mid: str, key: str, on: bool) -> None:
         """Liga/desliga uma coluna (módulo Standings)."""
         opts = self.layout.modules[mid].options
+        old = copy.deepcopy(opts)
         cols = opts.get("columns")
         if not isinstance(cols, dict):
             cols = opts["columns"] = {}
         cols[key] = bool(on)
+        self._refit_window(mid, old)  # a janela alarga (ou estreita) junto: a coluna nova não fica por cima das outras
         self.windows[mid].update()
         self._schedule_save()
 
@@ -365,11 +371,23 @@ class OverlayManager(QObject):
             return None
         return (snap.connected, snap.in_garage, snap.driving, snap.player() is not None, snap.is_demo)
 
+    def _auto_profile(self, snap: Optional[Snapshot]) -> None:
+        """Perfis automáticos: troca o layout quando o contexto (jogo + pista + carro) muda e fica estável."""
+        text = self.settings.get("auto_profiles") or ""
+        if text != self._auto_text:
+            self._auto_text, self._auto_rules = text, parse_rules(text)
+        name = self._auto.update(snap, self._auto_rules, bool(self.settings.get("auto_profiles_enabled", False)),
+                                 self.layout.name, set(self.store.list_names()), time.monotonic())
+        if name:
+            get_logger().info("Perfil automático: layout %r", name)
+            self.switch_layout(name)
+
     def _on_tick(self) -> None:
         snap = self.engine.latest()
         if snap is not self._last_snap:
             before = self._vis_key(self._last_snap)
             self._last_snap = snap
+            self._auto_profile(snap)
             if self._vis_key(snap) != before:
                 self._sync_visibility()  # entrou/saiu da pista, da garagem ou dos menus: "só pista"/"só garagem" aparecem/somem
             for mid, w in self.windows.items():

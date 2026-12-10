@@ -18,6 +18,17 @@ def get_wheel_style(options: dict) -> str:
     return v if v in {k for k, _l in WHEEL_STYLES} else "classic"
 
 
+WHEEL_SIZES = (100, 125, 150)  # % do tamanho de sempre (raio 33 unidades de projeto)
+
+
+def get_wheel_size(options: dict) -> int:
+    try:
+        v = int(options.get("wheel_size", 100))
+    except (TypeError, ValueError):
+        return 100
+    return v if v in WHEEL_SIZES else 100
+
+
 def get_wheel_image(options: dict) -> str:
     v = options.get("wheel_image")
     return v if isinstance(v, str) else ""

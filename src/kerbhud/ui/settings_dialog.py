@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame,
                                QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QMessageBox,
+                               QMessageBox, QPlainTextEdit,
                                QPushButton, QScrollArea, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from ..core import updater
@@ -170,6 +170,25 @@ class SettingsDialog(QDialog):
         f.addRow(note)
         tabs.addTab(g, "Geral")
 
+        # ---- Perfis automáticos ---- #
+        a = QWidget()
+        af = QVBoxLayout(a)
+        self.auto_on = QCheckBox(tr("Trocar o layout sozinho conforme o jogo, a pista e o carro"))
+        self.auto_on.setChecked(bool(init.get("auto_profiles_enabled", False)))
+        self.auto_rules = QPlainTextEdit(init.get("auto_profiles") or "")
+        self.auto_rules.setPlaceholderText("lmu | le mans | hypercar => Corrida\niracing | spa => Treino")
+        names = ", ".join(manager.store.list_names()) if manager is not None else ""
+        auto_hint = QLabel(tr("Uma regra por linha: jogo | pista | carro => nome do layout. Deixe um campo vazio (ou *) para "
+                              "valer para qualquer um. Jogo: iracing ou lmu. Pista e carro casam por um pedaço do nome. "
+                              "Vale a regra mais específica. A troca acontece uma vez, alguns segundos depois de entrar "
+                              "na sessão; trocar o layout na mão vale até mudar a pista ou o carro. Linhas com # são comentários.")
+                           + ("\n" + tr("Seus layouts:") + " " + names if names else ""))
+        auto_hint.setWordWrap(True)
+        af.addWidget(self.auto_on)
+        af.addWidget(auto_hint)
+        af.addWidget(self.auto_rules, 1)
+        tabs.addTab(a, tr("Perfis automáticos"))
+
         # ---- Atalhos ---- #
         h = QWidget()
         hf = QFormLayout(h)
@@ -252,6 +271,7 @@ class SettingsDialog(QDialog):
             "units": self.units.currentData(), "update_hz": self.update_hz.currentData(),
             "ui_hz": self.ui_hz.currentData(), "my_country": self.country.text().strip(),
             "logo_wordmark": self.wordmark.isChecked(),
+            "auto_profiles_enabled": self.auto_on.isChecked(), "auto_profiles": self.auto_rules.toPlainText(),
             "update_repo": self.update_repo.text().strip(), "check_updates_on_start": self.update_auto.isChecked(),
             "iracing": {"invert_clutch": self.invert_clutch.isChecked(), "live_positions": self.live_positions.isChecked()},
             "lmu": {"driver_rank": self.driver_rank.text().strip(), "safety_rank": self.safety_rank.text().strip(),
@@ -285,21 +305,31 @@ class ModuleConfigDialog(QDialog):
         self.setWindowTitle(tr("Config: {}").format(module_title(mid, MODULES[mid].title).title()))
         opts = manager.layout.modules[mid].options
         form = QFormLayout()  # opções gerais
+        form_colors = QFormLayout()  # aba "Cores" (opções com group == "cores")
+        form_texts = QFormLayout()  # aba "Textos" (group == "textos")
+        form_laps = QFormLayout()  # aba "Voltas" (group == "voltas")
+        form_struct = QFormLayout()  # aba "Estrutura" (group == "estrutura")
         side_left, side_right = QVBoxLayout(), QVBoxLayout()  # aba "Colunas"/"Canais": lista de itens | ordem
         self._side_title = ""
         has_side = False
         for o in specs_for(mid):
             cur = o.get(opts)
+            form_t = form_colors if o.group == "cores" else form_texts if o.group == "textos" else form_laps if o.group == "voltas" else form_struct if o.group == "estrutura" else form
             if o.kind == "int":  # número digitado pela pessoa
                 sp = QSpinBox()
                 sp.setRange(*o.choices)
                 sp.setValue(int(cur))
                 sp.valueChanged.connect(lambda v, k=o.key: manager.set_option(mid, k, int(v)))
-                form.addRow(tr(o.label), sp)
+                form_t.addRow(tr(o.label), sp)
+            elif o.kind == "text":  # texto livre (ex.: favoritos separados por vírgula)
+                form_t.addRow(QLabel(tr(o.label)))
+                ed = QLineEdit(str(cur or ""))
+                ed.editingFinished.connect(lambda e=ed, k=o.key: manager.set_option(mid, k, e.text().strip()))
+                form_t.addRow(ed)
             elif o.kind == "font":  # fontes instaladas no Windows; "Padrão" = a fonte do KerbHUD
                 cb = _combo([("", "Padrão")] + [(f, f) for f in QFontDatabase.families()], cur)
                 cb.currentIndexChanged.connect(lambda _i, c=cb, k=o.key: manager.set_option(mid, k, c.currentData() or ""))
-                form.addRow(tr(o.label), cb)
+                form_t.addRow(tr(o.label), cb)
             elif o.kind == "file":  # arquivo escolhido pela pessoa (ex.: imagem do volante)
                 box = QHBoxLayout()
                 edit = QLineEdit(str(cur or ""))
@@ -321,7 +351,7 @@ class ModuleConfigDialog(QDialog):
                 box.addWidget(edit, 1)
                 box.addWidget(pick)
                 box.addWidget(clear)
-                form.addRow(tr(o.label), box)
+                form_t.addRow(tr(o.label), box)
             elif o.kind == "order":  # lista com botões subir/descer
                 has_side = True
                 side_right.addWidget(QLabel(tr(o.label)))
@@ -358,20 +388,25 @@ class ModuleConfigDialog(QDialog):
                 w = QCheckBox(tr(o.label))
                 w.setChecked(bool(cur))
                 w.toggled.connect(lambda on, k=o.key: manager.set_option(mid, k, bool(on)))
-                form.addRow(w)
+                form_t.addRow(w)
             elif o.kind == "choice":
                 cb = _combo(list(o.choices), cur)
                 cb.currentIndexChanged.connect(
                     lambda _i, op=o, c=cb: manager.set_option(mid, op.key, op.cast(c.currentData()) if op.cast else c.currentData()))
-                form.addRow(tr(o.label), cb)
+                form_t.addRow(tr(o.label), cb)
             else:  # multi: um liga/desliga por item
                 has_side = True
                 self._side_title = tr(o.label)
                 side_left.addWidget(QLabel(tr(o.label)))
+                boxes: list = []  # caixas deste grupo (para montar o dicionário de itens ligados)
                 for item, label in o.choices:
                     w = QCheckBox(tr(label))
                     w.setChecked(item in cur)
-                    if o.apply == "column":
+                    boxes.append((item, w))
+                    if o.apply == "optdict":  # conjunto guardado como {item: ligado}
+                        w.toggled.connect(lambda _on, key=o.key, bx=boxes: manager.set_option(
+                            mid, key, {i: b.isChecked() for i, b in bx}))
+                    elif o.apply == "column":
                         w.toggled.connect(lambda on, k=item: manager.set_column(mid, k, bool(on)))
                     else:
                         w.toggled.connect(lambda on, k=item: manager.set_channel(k, bool(on)))
@@ -387,8 +422,23 @@ class ModuleConfigDialog(QDialog):
 
         general = QWidget()
         general.setLayout(form)
+        colors_tab = texts_tab = None
+        if form_colors.rowCount():
+            colors_tab = QWidget()
+            colors_tab.setLayout(form_colors)
+        if form_texts.rowCount():
+            texts_tab = QWidget()
+            texts_tab.setLayout(form_texts)
+        struct_tab = None
+        if form_struct.rowCount():
+            struct_tab = QWidget()
+            struct_tab.setLayout(form_struct)
+        laps_tab = None
+        if form_laps.rowCount():
+            laps_tab = QWidget()
+            laps_tab.setLayout(form_laps)
         col = QVBoxLayout(self)
-        if has_side:
+        if has_side or colors_tab is not None or texts_tab is not None or laps_tab is not None or struct_tab is not None:
             # colunas/canais e ordem numa aba própria, lado a lado (antes ficavam no fim da lista, escondidas)
             side = QWidget()
             row = QHBoxLayout(side)
@@ -396,7 +446,16 @@ class ModuleConfigDialog(QDialog):
             row.addLayout(side_right, 1)
             tabs = QTabWidget()
             tabs.addTab(_scroll(general), tr("Geral"))
-            tabs.addTab(_scroll(side), self._side_title or tr("Colunas"))
+            if has_side:
+                tabs.addTab(_scroll(side), self._side_title or tr("Colunas"))
+            if struct_tab is not None:
+                tabs.addTab(_scroll(struct_tab), tr("Estrutura"))
+            if laps_tab is not None:
+                tabs.addTab(_scroll(laps_tab), tr("Voltas"))
+            if texts_tab is not None:
+                tabs.addTab(_scroll(texts_tab), tr("Textos"))
+            if colors_tab is not None:
+                tabs.addTab(_scroll(colors_tab), tr("Cores"))
             self.tabs = tabs
             col.addWidget(tabs, 1)
         else:

@@ -10,12 +10,17 @@ from typing import Any, Callable, Optional
 
 from .fuel import RESERVE_CHOICES, get_reserve
 from .radar import RANGE_CHOICES, get_car_colors, get_range, get_rings
-from .relative import AHEAD_CHOICES, FIGHT_CHOICES, get_relative_options
+from .relative import (AHEAD_CHOICES, BLOCK_LABELS, CLASS_WARN_CHOICES, FIGHT_CHOICES, PROX_CHOICES, ROW_EXTRA_RANGE,
+                       get_rel_extra, get_relative_options)
 from .standings import (COLUMN_KEYS, AROUND_ROW_RANGE, COLUMN_LABELS, ORDER as STANDINGS_ORDER, ORDER_LABELS, OTHER_RANGE,
                         SIZE_CHOICES, TOP_ROW_RANGE, get_standings_options)
-from .wheels import WHEEL_STYLES, get_wheel_image, get_wheel_style
+from .wheels import WHEEL_SIZES, WHEEL_STYLES, get_wheel_image, get_wheel_size, get_wheel_style
 from .damage import get_damage_view_mode
 from .weather import get_temp_unit
+from . import laphistory as LH
+from . import standings_struct as SS
+from . import numfmt as NF
+from . import rowstyle as RS
 from .stint import LAST_CHOICES as STINT_LAST, get_last_laps
 from .indicators import KEYS, LABELS, _opt_num, enabled_keys, get_mode, max_rows
 from .tireview import PRESSURE_UNITS, get_pressure_unit, get_tire_view_mode
@@ -32,6 +37,7 @@ class Opt:
     choices: tuple = ()  # kind="choice": ((valor, rótulo), ...)  |  kind="multi": ((item, rótulo), ...)
     apply: str = "option"  # "option" | "column" | "channel"
     cast: Optional[Callable[[Any], Any]] = None
+    group: str = ""  # "cores": vai para a aba "Cores" da janela Config
 
 
 def _near(value, choices):
@@ -89,6 +95,8 @@ SPECS: dict[str, tuple[Opt, ...]] = {
             tuple((s, s) for s in SIZE_CHOICES)),
         Opt("driver_size", "Tamanho dos pilotos (linhas)", "choice", lambda o: get_standings_options(o).driver_size,
             tuple((s, s) for s in SIZE_CHOICES)),
+        Opt("compact", "Visual compacto (colunas mais estreitas, o Standings fica menos largo)", "bool",
+            lambda o: get_standings_options(o).compact),
         Opt("font", "Fonte", "font", lambda o: get_standings_options(o).font),
         Opt("animations", "Animações de ultrapassagem", "bool", lambda o: get_standings_options(o).animations),
         Opt("hide_until_timed", "Treino/Qualy: esconder até alguém fazer um tempo", "bool",
@@ -165,6 +173,8 @@ SPECS: dict[str, tuple[Opt, ...]] = {
             ((2.2, "Fina"), (3.0, "Normal"), (4.0, "Grossa")), cast=float),
         Opt("wheel_style", "Volante", "choice", lambda o: get_wheel_style(o), WHEEL_STYLES),
         Opt("wheel_image", "Imagem do volante (arquivo PNG/JPG)", "file", lambda o: get_wheel_image(o)),
+        Opt("wheel_size", "Tamanho do volante", "choice", lambda o: get_wheel_size(o),
+            tuple((n, f"{n}%" + (" (o número de graus some)" if n > 100 else "")) for n in WHEEL_SIZES), cast=int),
         Opt("trace_s", "Gráfico", "choice", lambda o: _near(get_trace_s(o), [(t, "") for t in TRACE_CHOICES]),
             tuple((t, f"{t} s") for t in TRACE_CHOICES), cast=float),
     ),
@@ -280,10 +290,167 @@ SPECS: dict[str, tuple[Opt, ...]] = {
     "trackmap": (
         _bool("mirror", "Espelhar o traçado", False),
         _bool("show_sector_yellow", "Linha amarela nos setores sob bandeira amarela (LMU)", True),
+        _bool("show_sectors", "Marcar o início dos setores (S2, S3...)", True),
+        _bool("show_corners", "Numerar as curvas (numeração calculada pelo traçado)", True),
         Opt("label", "Texto nos carros", "choice", lambda o: o.get("label", "class_pos"),
             (("class_pos", "Posição na classe"), ("number", "Número do carro"), ("none", "Sem texto"))),
     ),
 }
+
+
+def _pal(auto_label=None):
+    base = tuple((k, v[0]) for k, v in RS.PALETTE.items())
+    return ((RS.AUTO, auto_label),) + base if auto_label else base
+
+
+def style_opts(module: str) -> tuple[Opt, ...]:
+    """Opções de cor e destaque das linhas (Standings e Relative): aba "Cores"."""
+    def st(o):
+        return RS.get_row_style(o, module)
+    out = [
+        Opt("row_theme", "Tema das linhas", "choice", lambda o: st(o).theme,
+            tuple((t, RS.THEME_LABELS[t]) for t in RS.THEMES), group="cores"),
+        Opt("colorblind", "Modo daltônico (azul/laranja no lugar de verde/vermelho)", "bool",
+            lambda o: st(o).colorblind, group="cores"),
+        Opt("me_color", "Cor da minha linha", "choice", lambda o: st(o).me_color, _pal(), group="cores"),
+        Opt("me_strength", "Intensidade da minha linha (%)", "int", lambda o: st(o).me_strength,
+            RS.ME_STRENGTH_RANGE, cast=int, group="cores"),
+        Opt("rivals", "Destacar os rivais diretos (carro da frente e de trás)", "bool", lambda o: st(o).rivals, group="cores"),
+        Opt("rival_color", "Cor dos rivais diretos", "choice", lambda o: st(o).rival_color, _pal(), group="cores"),
+        Opt("zebra", "Linhas listradas (zebra)", "bool", lambda o: st(o).zebra, group="cores"),
+        Opt("bg_alpha", "Opacidade do fundo das linhas (%)", "int", lambda o: st(o).bg_alpha, RS.BG_RANGE,
+            cast=int, group="cores"),
+    ]
+    for i in range(RS.CLASS_SLOTS):
+        label = ("Cor da classe 1 (a mais rápida)" if i == 0 else f"Cor da classe {i + 1}")
+        out.append(Opt(f"class_color_{i + 1}", label, "choice",
+                       lambda o, i=i: st(o).class_colors[i], _pal("Automática"), group="cores"))
+    for k in RS.COL_KEYS[module]:
+        out.append(Opt(f"col_color_{k}", f"Cor do texto: {RS.COL_LABELS[k]}", "choice",
+                       lambda o, k=k: dict(st(o).text_colors).get(k, RS.AUTO), _pal("Automática"), group="cores"))
+        out.append(Opt(f"col_bg_{k}", f"Fundo da coluna: {RS.COL_LABELS[k]}", "choice",
+                       lambda o, k=k: dict(st(o).bg_colors).get(k, RS.AUTO), _pal("Sem fundo"), group="cores"))
+    return tuple(out)
+
+
+def text_opts(module: str) -> tuple[Opt, ...]:
+    """Formato dos números e textos (Standings e Relative): aba "Textos"."""
+    def tf(o):
+        return NF.get_text_format(o)
+    gap_dec = (("auto", "Automático"), ("1", "1 casa"), ("2", "2 casas"), ("3", "3 casas"))
+    out = [
+        Opt("gap_decimals", "Casas decimais da diferença", "choice", lambda o: tf(o).gap_decimals, gap_dec, group="textos"),
+        Opt("gap_sign", "Sinal da diferença (+/-)", "choice", lambda o: tf(o).gap_sign,
+            (("auto", "Mostrar o sinal"), ("none", "Só o número")), group="textos"),
+    ]
+    if module == "standings":
+        same = (("same", "Igual à diferença"),)
+        out += [
+            Opt("int_decimals", "Casas decimais do intervalo (Int)", "choice", lambda o: tf(o).int_decimals,
+                same + gap_dec, group="textos"),
+            Opt("int_sign", "Sinal do intervalo (+/-)", "choice", lambda o: tf(o).int_sign,
+                same + (("auto", "Mostrar o sinal"), ("none", "Só o número")), group="textos"),
+            Opt("int_leader", "Texto do intervalo na linha do líder", "choice", lambda o: tf(o).int_leader,
+                same + NF.LEADER_LABELS, group="textos"),
+            Opt("lap_decimals", "Casas decimais do tempo de volta", "choice", lambda o: tf(o).lap_decimals,
+                ((3, "3 casas (1:23.456)"), (2, "2 casas (1:23.45)"), (1, "1 casa (1:23.4)")), cast=int, group="textos"),
+            Opt("leader_text", "Texto na linha do líder", "choice", lambda o: tf(o).leader_text, NF.LEADER_LABELS, group="textos"),
+        ]
+    out += [
+        Opt("name_case", "Letras do nome do piloto", "choice", lambda o: tf(o).name_case,
+            (("normal", "Normal"), ("upper", "MAIÚSCULAS"), ("lower", "minúsculas")), group="textos"),
+        Opt("name_align", "Alinhamento do nome", "choice", lambda o: tf(o).name_align,
+            (("left", "Esquerda"), ("center", "Centralizado"), ("right", "Direita")), group="textos"),
+        Opt("name_extra", "Largura extra da coluna do nome", "int", lambda o: tf(o).name_extra,
+            NF.NAME_EXTRA_RANGE, cast=int, group="textos"),
+    ]
+    return tuple(out)
+
+
+def relative_opts() -> tuple[Opt, ...]:
+    """Opções extras do Relative: proximidade, aproximação, classe mais rápida, garagem, altura e ordem."""
+    def ex(o):
+        return get_rel_extra(o)
+    prox = ((0.0, "Desligado"),) + tuple((v, f"até {v:.1f} s") for v in PROX_CHOICES if v)
+    pal = tuple((k, v[0]) for k, v in RS.PALETTE.items())
+    pal_auto = ((RS.AUTO, "Padrão"),) + pal
+    return (
+        Opt("prox_ahead_s", "Destacar o carro da frente quando estiver a menos de", "choice", lambda o: ex(o).prox_ahead_s,
+            prox, cast=float),
+        Opt("prox_behind_s", "Destacar o carro de trás quando estiver a menos de", "choice", lambda o: ex(o).prox_behind_s,
+            prox, cast=float),
+        Opt("prox_color", "Cor do destaque de proximidade", "choice", lambda o: ex(o).prox_color, pal, group="cores"),
+        Opt("approach", "Tingir a linha de quem se aproxima / se afasta (mais forte quanto mais rápido)", "bool",
+            lambda o: ex(o).approach, group="cores"),
+        Opt("closing_color", "Cor de quem se aproxima", "choice", lambda o: ex(o).closing_color, pal, group="cores"),
+        Opt("receding_color", "Cor de quem se afasta", "choice", lambda o: ex(o).receding_color, pal, group="cores"),
+        Opt("class_warning", "Avisar de carro de classe mais rápida chegando por trás (com a distância)", "bool",
+            lambda o: ex(o).class_warning),
+        Opt("class_warn_s", "Aviso de classe mais rápida a menos de", "choice", lambda o: ex(o).class_warn_s,
+            tuple((v, f"{v:.0f} s") for v in CLASS_WARN_CHOICES), cast=float),
+        Opt("lapdiff_plus_color", "Cor do +1L (carro uma volta à frente)", "choice", lambda o: ex(o).lapdiff_plus_color,
+            pal_auto, group="cores"),
+        Opt("lapdiff_minus_color", "Cor do -1L (carro uma volta atrás)", "choice", lambda o: ex(o).lapdiff_minus_color,
+            pal_auto, group="cores"),
+        Opt("show_absent", "Mostrar carros na garagem e fora da pista (apagados) quando sobra espaço", "bool",
+            lambda o: ex(o).show_absent),
+        Opt("row_extra", "Altura extra de cada linha (o texto não muda de tamanho)", "int", lambda o: ex(o).row_extra,
+            ROW_EXTRA_RANGE, cast=int),
+        Opt("temps", "Temperatura no rodapé", "choice", lambda o: ex(o).temps,
+            (("off", "Desligada"), ("track", "Da pista"), ("air", "Do ar"), ("both", "Da pista e do ar"))),
+        Opt("block_order", "Ordem das colunas", "order", lambda o: list(ex(o).block_order), BLOCK_LABELS),
+    )
+
+
+def struct_opts() -> tuple[Opt, ...]:
+    """Estrutura do Standings: favoritos, espaço entre classes, cabeçalho e colunas por sessão (abas "Estrutura"/"Colunas")."""
+    def st(o):
+        return get_standings_options(o).struct
+
+    def base_cols(o):
+        return set(get_standings_options(o).columns)
+    pal = tuple((k, v[0]) for k, v in RS.PALETTE.items())
+    out = [
+        Opt("favorites", "Favoritos: nomes ou #número do carro, separados por vírgula (ficam sempre visíveis e destacados)",
+            "text", lambda o: ", ".join(st(o).favorites), group="estrutura"),
+        Opt("fav_color", "Cor dos favoritos", "choice", lambda o: st(o).fav_color, pal, group="estrutura"),
+        Opt("group_gap", "Linha em branco entre as classes", "bool", lambda o: st(o).group_gap, group="estrutura"),
+        Opt("session_columns", "Usar colunas diferentes no treino, na qualificação e na corrida (conjuntos na aba Colunas)",
+            "bool", lambda o: st(o).session_columns, group="estrutura"),
+        Opt("header_items", "Itens do cabeçalho", "multi", lambda o: set(st(o).header_items),
+            tuple((k, SS.HEADER_LABELS[k]) for k in SS.HEADER_ITEMS), apply="optdict"),
+    ]
+    for kind in SS.SESSION_KINDS:
+        key = f"columns_{kind}"
+        out.append(Opt(key, SS.SESSION_LABELS[kind], "multi",
+                       lambda o, kind=kind: set(getattr(st(o), f"columns_{kind}") or base_cols(o)),
+                       tuple((k, COLUMN_LABELS[k]) for k in COLUMN_KEYS), apply="optdict"))
+    return tuple(out)
+
+
+def level_opts() -> tuple[Opt, ...]:
+    return (Opt("level_colors", "Energia (NRG): porcentagem na cor do nível (verde / amarelo / vermelho)", "bool",
+                lambda o: o.get("level_colors") is True),)
+
+
+def lap_opts() -> tuple[Opt, ...]:
+    """Destaques e colunas de voltas do Standings (aba "Voltas")."""
+    def ls(o):
+        return LH.get_lap_style(o)
+    return (
+        Opt("best_style", "Melhor volta da classe", "choice", lambda o: ls(o).best_style,
+            (("pill", "Pílula roxa"), ("text", "Só o texto roxo"), ("off", "Sem destaque")), group="voltas"),
+        Opt("last_colors", "Última volta colorida (roxa = melhor da classe, verde = bateu a própria melhor)", "bool",
+            lambda o: ls(o).last_colors, group="voltas"),
+        Opt("recent_laps", "Voltas das colunas \"Melhor recente\" e \"Variação\"", "choice", lambda o: ls(o).recent_laps,
+            tuple((n, f"Últimas {n} voltas") for n in LH.RECENT_CHOICES), cast=int, group="voltas"),
+    )
+
+
+for _m in ("standings", "relative"):
+    SPECS[_m] = SPECS[_m] + text_opts(_m) + style_opts(_m)
+SPECS["standings"] = SPECS["standings"] + lap_opts() + level_opts() + struct_opts()
+SPECS["relative"] = SPECS["relative"] + relative_opts()
 
 
 def specs_for(mid: str) -> tuple[Opt, ...]:

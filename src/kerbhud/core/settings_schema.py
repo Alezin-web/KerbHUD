@@ -93,6 +93,11 @@ def validate_patch(patch: dict, current: Optional[dict] = None) -> tuple[dict, l
             out["units"] = v
     if "logo_wordmark" in patch:
         out["logo_wordmark"] = bool(patch["logo_wordmark"])
+    if "auto_profiles_enabled" in patch:
+        out["auto_profiles_enabled"] = bool(patch["auto_profiles_enabled"])
+    if "auto_profiles" in patch:
+        raw = patch["auto_profiles"]
+        out["auto_profiles"] = raw[:4000] if isinstance(raw, str) else ""
     if "my_country" in patch:
         raw = patch["my_country"]
         if raw in (None, "") or not str(raw).strip():
@@ -198,6 +203,8 @@ def settings_to_patch(settings: dict) -> dict:
         "update_hz": settings.get("update_hz", 60), "ui_hz": settings.get("ui_hz", 30),
         "units": settings.get("units", "kmh"), "logo_wordmark": bool(settings.get("logo_wordmark", True)),
         "my_country": settings.get("my_country") or "",
+        "auto_profiles_enabled": bool(settings.get("auto_profiles_enabled", False)),
+        "auto_profiles": settings.get("auto_profiles") or "",
         "language": settings.get("language", "auto"),
         "update_repo": settings.get("update_repo") or "", "check_updates_on_start": bool(settings.get("check_updates_on_start", True)),
         "iracing": {k: bool((settings.get("iracing") or {}).get(k, d))

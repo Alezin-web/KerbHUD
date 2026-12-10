@@ -309,6 +309,13 @@ DEMO_FEATURES: dict[str, str] = {
     "digflag_painel_de_leds": "corrida",
     "contador_batidas_e_fora_de_pista_lmu": "lmu",
     "selo_de_rank_no_lugar_da_bandeira": "lmu",
+    "standings_colunas_modelo_paradas_stint_pedido_de_pit": "corrida",
+    "standings_favoritos_destacados": "corrida",
+    "standings_cabecalho_com_temperaturas": "corrida",
+    "standings_melhor_volta_recente": "corrida",
+    "relative_aproximacao_e_afastamento": "corrida",
+    "trackmap_curvas_e_setores": "corrida",
+    "perfis_automaticos_ignoram_o_demo": "corrida",
 }
 
 #: ordem do cenário padrão e o que cada nome de cenário significa

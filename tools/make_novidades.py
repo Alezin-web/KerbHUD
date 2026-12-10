@@ -1,6 +1,6 @@
 """Gera a folha de novidades de uma versão (grade de prints com título PT + EN) a partir de uma pasta de imagens.
 
-Uso:  python tools/make_novidades.py 0.19 <pasta-com-os-prints> changelog/novidades-0.19.0.png
+Uso:  python tools/make_novidades.py 0.20 <pasta-com-os-prints> changelog/novidades-0.20.0.png
 O conteúdo (qual print, título e legenda) fica em TILES abaixo: edite para a próxima versão. Precisa de Pillow e da fonte Inter.
 """
 from __future__ import annotations
@@ -17,18 +17,20 @@ FONTS = Path("/usr/share/fonts/opentype/inter")
 
 # (arquivos [(nome, recorte opcional (l, t, r, b))], título PT, título EN, legenda PT, legenda EN)
 TILES = [
-    ([("relative.png", None)], "Relative", "Relative", "Esconda tempo, volta, SR e DR", "Hide race time, lap, SR and DR"),
-    ([("combustivel.png", None)], "Combustível", "Fuel", "Linhas e colunas à sua escolha", "Rows and columns of your choice"),
-    ([("standings.png", None)], "Standings", "Standings", "iRating ▲/▼, SOF e ganho da última volta", "iRating ▲/▼, SOF and last-lap gain"),
-    ([("standings-config.png", (0, 840, 615, 1327))], "Colunas e ordem", "Columns and order", "Escolha e reordene as colunas", "Pick and reorder the columns"),
-    ([("car-damage.png", None)], "Car Damage em texto", "Text Car Damage", "Aero, Body, Susp e Tyre", "Aero, Body, Susp and Tyre"),
-    ([("pneus.png", None)], "Pneus compactos", "Compact tyres", "Camada interna do pneu", "Tyre inner layer"),
-    ([("telemetria.png", None)], "Slip no gráfico", "Slip on the graph", "Canal novo na Telemetria e nos Inputs", "New Telemetry and Inputs channel"),
-    ([("inputs.png", None)], "Luzes de economia", "Fuel-saving lights", "Estimativa de onde levantar o pé", "Estimate of where to lift off"),
-    ([("previsao.png", None), ("clima.png", None)], "Clima e previsão", "Weather and forecast", "Dois módulos, °C ou °F", "Two modules, °C or °F"),
-    ([("stint.png", (0, 0, 390, 128))], "Stint", "Stint", "Voltas, combustível, pneus e médias", "Laps, fuel, tyres and averages"),
-    ([("slip.png", None)], "Slip angle por roda", "Per-wheel slip angle", "Barras animadas e pico (LMU)", "Animated bars and peak (LMU)"),
-    ([("indicadores.png", None)], "Indicadores", "Indicators", "Amarela, tráfego, pit, reparo e mais", "Yellow, traffic, pit, repairs and more"),
+    ([("tema-escuro.png", None)], "Tema escuro", "Dark theme", "O visual de sempre, multiclasse", "The usual look, multiclass"),
+    ([("tema-claro.png", None)], "Tema claro", "Light theme", "Linhas claras para telas muito iluminadas", "Light rows for very bright screens"),
+    ([("alto-contraste.png", None)], "Alto contraste", "High contrast", "Fundo preto e letras brancas", "Black background and white text"),
+    ([("minha-linha.png", None)], "Cor da minha linha", "My row color", "11 cores e intensidade à escolha", "11 colors and a strength of your choice"),
+    ([("daltonico.png", None)], "Modo daltônico", "Colorblind mode", "Azul e laranja no lugar de verde e vermelho", "Blue and orange instead of green and red"),
+    ([("rivais.png", None)], "Rivais diretos", "Direct rivals", "Carro da frente e de trás destacados", "Car ahead and behind highlighted"),
+    ([("casas.png", None)], "Casas decimais", "Decimal places", "Diferença e intervalo com 1 a 3 casas", "Gap and interval with 1 to 3 decimals"),
+    ([("lider.png", None)], "Texto do líder", "Leader text", "LEAD, traço, zero ou em branco", "LEAD, dash, zero or blank"),
+    ([("favoritos.png", None)], "Nomes e favoritos", "Names and favorites", "MAIÚSCULAS e pilotos sempre visíveis", "UPPERCASE and always-visible drivers"),
+    ([("voltas.png", None)], "Voltas recentes", "Recent laps", "Melhor das últimas N voltas e variação", "Best of the last N laps and change"),
+    ([("estrutura.png", None)], "Estrutura do Standings", "Standings structure", "Favoritos, espaço entre classes e sessões", "Favorites, class spacing and sessions"),
+    ([("cabecalho.png", None)], "Cabeçalho", "Header", "SOF, temperatura do ar e da pista", "SOF, air and track temperature"),
+    ([("perfis.png", None)], "Perfis automáticos", "Automatic profiles", "O layout muda por jogo, pista e carro", "The layout changes by game, track and car"),
+    ([("volante.png", None)], "Tamanho do volante", "Wheel size", "100%, 125% ou 150%", "100%, 125% or 150%"),
 ]
 
 
@@ -63,7 +65,8 @@ def build(version: str, src: Path) -> Image.Image:
     ft, fe, fc, fg = font("Inter-Bold", 58), font("Inter-Regular", 46), font("Inter-Regular", 40), font("Inter-Regular", 36)
     for k, (files, pt, en, cpt, cen) in enumerate(TILES):
         col, row = k % COLS, k // COLS
-        x0 = MARGIN + col * (cw + GAP)
+        in_row = min(COLS, len(TILES) - row * COLS)
+        x0 = MARGIN + col * (cw + GAP) + (COLS - in_row) * (cw + GAP) / 2  # última linha incompleta fica centralizada
         y0 = head + row * tile_h
         cx = x0 + cw / 2
         centered(d, cx, y0, pt, ft, WHITE)

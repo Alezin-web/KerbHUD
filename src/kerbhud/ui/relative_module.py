@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from contextlib import contextmanager
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
@@ -13,8 +14,11 @@ from ..core.incidents import IncidentCounter
 from ..core.irating import format_ir
 from ..core.irdeltaanim import IrDeltaAnimator
 from ..core.model import CarState
-from ..core.relative import (COMPACT_W, format_driver_name, DESIGN_W, FOOTER_H, HEADER_H, NAME_FONT_PX, ROW_H, STATE_ALERT, STATE_DANGER, STATE_FAVORABLE,
+from ..core.relative import (RATE_FULL, RelExtra, BLOCKS, COMPACT_W, format_driver_name, DESIGN_W, FOOTER_H, HEADER_H, NAME_FONT_PX, ROW_H, STATE_ALERT, STATE_DANGER, STATE_FAVORABLE,
                              RelativeEntry, RelativeTracker, RelativeView, get_relative_options)
+from ..core import numfmt, rowstyle
+from ..core.weather import format_temp
+from ..core.relative import get_rel_extra
 from . import icons, theme
 from .module_base import ModuleWindow, fit_font, make_font
 
@@ -25,22 +29,64 @@ class Geo:
     """Colunas do Relative (unidades de desenho). O visual compacto é mais estreito: menos largura no nome, licença numa
     pílula só e iRating sem a variação."""
 
-    def __init__(self, compact: bool) -> None:
+    def __init__(self, compact: bool, extra: float = 0.0, order: tuple = BLOCKS) -> None:
         self.compact = compact
-        self.dw = COMPACT_W if compact else DESIGN_W
+        self.dw = (COMPACT_W if compact else DESIGN_W) + extra  # extra = largura a mais da coluna do nome (opção)
         self.pos_x, self.pos_w = (6.0, 30.0) if compact else (8.0, 34.0)
         self.num_x, self.num_w = (38.0, 50.0) if compact else (44.0, 56.0)
-        self.name_x = 84.0 if compact else 102.0
         self.right = self.dw - 8.0
         self.arrow_w, self.gap_w = (14.0, 60.0) if compact else (18.0, 68.0)
         self.ir_w, self.lic_w = (62.0, 56.0) if compact else (110.0, 76.0)
         self.gap_x = self.right - self.arrow_w - self.gap_w - 2.0
-        self.ir_x = self.gap_x - 4.0 - self.ir_w
-        self.lic_x = self.ir_x - 4.0 - self.lic_w
-        self.name_w = self.lic_x - 4.0 - self.name_x
+        # blocos reordenáveis (número, nome, licença, iRating) ficam entre a posição e a caixa de gap
+        start = 38.0 if compact else 44.0
+        fixed = {"num": 46.0 if compact else 58.0, "license": self.lic_w, "irating": self.ir_w}  # largura do bloco do número
+        spacing = lambda prev: 0.0 if prev == "num" else 4.0  # noqa: E731
+        used, prev = 0.0, None
+        for k in order:
+            used += (spacing(prev) if prev else 0.0) + fixed.get(k, 0.0)
+            prev = k
+        free = (self.gap_x - 4.0) - start - used
+        widths = dict(fixed, name=free)
+        x, prev = start, None
+        pos: dict = {}
+        for k in order:
+            if prev:
+                x += spacing(prev)
+            pos[k] = x
+            x += widths[k]
+            prev = k
+        self.num_x = pos["num"]
+        self.name_x, self.name_w = pos["name"], free
+        self.lic_x, self.ir_x = pos["license"], pos["irating"]
 
 
-_GEO = {False: Geo(False), True: Geo(True)}
+_BASE_ROW_H = ROW_H
+
+
+@contextmanager
+def _row_height(extra: int):
+    """Altura da linha escolhida pela pessoa (o texto não muda de tamanho). Vale só durante o desenho/medida."""
+    global ROW_H
+    old = ROW_H
+    ROW_H = max(18.0, _BASE_ROW_H + extra)
+    try:
+        yield
+    finally:
+        ROW_H = old
+
+
+_GEO: dict = {}
+
+
+def geo_for(compact: bool, extra: float = 0.0, order: tuple = BLOCKS) -> Geo:
+    key = (bool(compact), float(extra), tuple(order))
+    if key not in _GEO:
+        _GEO[key] = Geo(*key)
+    return _GEO[key]
+
+
+_ALIGN = {"left": Qt.AlignLeft, "center": Qt.AlignHCenter, "right": Qt.AlignRight}
 
 # cor de fundo da caixa de gap por estado (texto branco; amarelo usa texto escuro)
 _BOX_BG = {"lap_ahead": ("#b3262d", 0.90), "lap_behind": ("#2f6bff", 0.85), STATE_FAVORABLE: ("#14a24d", 0.80),
@@ -93,20 +139,44 @@ class RelativeModule(ModuleWindow):
 
     @property
     def _geo(self) -> Geo:
-        return _GEO[get_relative_options(self.options).compact]
+        o = get_relative_options(self.options)
+        return geo_for(o.compact, o.text.name_extra, o.extra.block_order)
+
+    @property
+    def _tf(self) -> numfmt.TextFormat:
+        return get_relative_options(self.options).text
 
     def layout_size(self, avail_w: float, avail_h: float) -> tuple[float, float]:
         """O painel se ajusta ao número de linhas (poucos carros = painel baixo); o texto não muda de tamanho."""
         o = get_relative_options(self.options)
         view = self._current_view()
         rows = self._row_count(view) if o.adapt or view.me is None else o.ahead + 1 + o.behind
-        used = HEADER_H + rows * ROW_H + (FOOTER_H if o.show_footer else 0.0)
+        with _row_height(o.extra.row_extra):
+            used = HEADER_H + rows * ROW_H + (FOOTER_H if o.show_footer else 0.0)
         return avail_w, min(used, avail_h)
 
     # ---- desenho -------------------------------------------------------- #
+    _rs = rowstyle.RowStyle()
+    _cmap: dict = {}
+    _rivals: set = set()
+    _ex = RelExtra()
+
+    def _ccolor(self, color: str) -> str:
+        return self._cmap.get(color, color)
+
     def paint_content(self, p: QPainter, w: float, h: float) -> None:
+        self._rs = rowstyle.get_row_style(self.options, "relative")
+        self._ex = get_relative_options(self.options).extra
+        with rowstyle.themed(self._rs, theme), _row_height(self._ex.row_extra):  # tema + altura da linha
+            self._paint(p, w, h)
+
+    def _paint(self, p: QPainter, w: float, h: float) -> None:
         opts = get_relative_options(self.options)
         view = self._current_view()
+        cars = [e.car for e in list(view.ahead) + list(view.behind)] + ([view.me] if view.me is not None else [])
+        self._cmap = rowstyle.class_color_map(
+            ((class_style(c.class_name, c.class_color, self.snapshot.sim if self.snapshot else None).color, c.position)
+             for c in cars), self._rs)
         self._top_bar(p, w, view)
         if self._incidents.available and not view.bar.incidents_text:
             self._events_bar(p, w)
@@ -117,6 +187,8 @@ class RelativeModule(ModuleWindow):
         if not opts.adapt and view.me is not None:
             pad_top, pad_bot = max(opts.ahead - len(view.ahead), 0), max(opts.behind - len(view.behind), 0)
         n_rows = self._row_count(view) + pad_top + pad_bot
+        me_k = len(view.ahead) + pad_top  # linha do carro logo à frente = me_k - 1, o de trás = me_k + 1
+        self._rivals = {me_k - 1, me_k + 1} if (self._rs.rivals and view.me is not None) else set()
 
         # animação de ultrapassagem: rank 1 = ainda à frente, 0 = já passei -> passar um carro (rank cai)
         # destaca em verde; ser ultrapassado (rank sobe) destaca em vermelho
@@ -151,7 +223,7 @@ class RelativeModule(ModuleWindow):
             p.setFont(make_font(13))
             p.drawText(QRectF(0, HEADER_H, w, ROW_H * 3), Qt.AlignCenter, view.message)
         if opts.show_footer:
-            self._footer(p, w, HEADER_H + n_rows * ROW_H, view, opts)
+            self._footer(p, w, HEADER_H + n_rows * ROW_H, view, opts, self._temps_text(opts))
 
     # ---- barras ---------------------------------------------------------- #
     def _events_bar(self, p: QPainter, w: float) -> None:
@@ -184,8 +256,21 @@ class RelativeModule(ModuleWindow):
             p.drawText(QRectF(w - 10 - tw - 2, 2, tw + 4, 32), Qt.AlignRight | Qt.AlignVCenter, bar.incidents_text)
             icons.x_icon(p, w - 10 - tw - 10, 18, 10, theme.GRAY)
 
+    def _temps_text(self, opts) -> str:
+        """"Trk 33°C  Air 24°C" conforme a opção; vazio sem dado do clima."""
+        mode = get_rel_extra(self.options).temps
+        wx = self.snapshot.weather if self.snapshot is not None else None
+        if mode == "off" or wx is None:
+            return ""
+        parts = []
+        if mode in ("track", "both") and wx.track_c is not None:
+            parts.append("Trk " + format_temp(wx.track_c, "c"))
+        if mode in ("air", "both") and wx.air_c is not None:
+            parts.append("Air " + format_temp(wx.air_c, "c"))
+        return "   ".join(parts)
+
     @staticmethod
-    def _footer(p: QPainter, w: float, y: float, view: RelativeView, opts) -> None:
+    def _footer(p: QPainter, w: float, y: float, view: RelativeView, opts, temps: str = "") -> None:
         bar = view.bar
         bg = QColor(theme.PANEL_ALT)
         bg.setAlphaF(0.9)
@@ -201,6 +286,14 @@ class RelativeModule(ModuleWindow):
         p.setFont(make_font(17, semibold=True))
         if opts.show_race_time:
             p.drawText(QRectF(10 + name_w + 7, y + 2, 220, FOOTER_H - 2), Qt.AlignLeft | Qt.AlignVCenter, bar.time_text)
+        if temps:  # temperatura da pista/ar entre o tempo de corrida e a volta (só se couber)
+            p.setFont(make_font(17, semibold=True))
+            tw = float(p.fontMetrics().horizontalAdvance(temps))
+            x0 = float( 10 + name_w + 7 + (p.fontMetrics().horizontalAdvance(bar.time_text) + 18 if opts.show_race_time else 12))
+            lap_w_all = (float(p.fontMetrics().horizontalAdvance(bar.lap_text)) + 50) if (bar.lap_text and opts.show_lap) else 0
+            if x0 + tw <= w - 8 - lap_w_all:
+                p.setPen(QColor(theme.WHITE))
+                p.drawText(QRectF(x0, y + 2, tw + 4, FOOTER_H - 2), Qt.AlignLeft | Qt.AlignVCenter, temps)
         if bar.lap_text and opts.show_lap:  # "Lap" colado ao valor, ambos encostados na direita
             p.setFont(make_font(18, True))
             val_w = p.fontMetrics().horizontalAdvance(bar.lap_text)
@@ -221,7 +314,7 @@ class RelativeModule(ModuleWindow):
         p.setPen(QColor(theme.WHITE))
         p.setFont(make_font(20, True))
         p.drawText(QRectF(g.pos_x, y, g.pos_w, ROW_H), Qt.AlignCenter, str(car.class_position or car.position or "-"))
-        icons.slash(p, g.num_x, y + 6, 6, ROW_H - 12, st.color)
+        icons.slash(p, g.num_x, y + 6, 6, ROW_H - 12, self._ccolor(st.color))
         p.setPen(QColor(theme.WHITE))
         p.setFont(make_font(19, True))
         p.drawText(QRectF(g.num_x + 14, y, g.num_w - 14, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, car.car_number or "?")
@@ -232,16 +325,18 @@ class RelativeModule(ModuleWindow):
         avail = g.name_w - reserve - slot
         p.save()
         p.setClipRect(QRectF(g.name_x + slot, y, avail, ROW_H))
-        p.setPen(QColor(theme.WHITE))
+        tc = self._rs.text_color("name")
+        p.setPen(QColor(tc or theme.WHITE))
         # nome COMPLETO: sem abreviar nem cortar; se for muito longo, a fonte encolhe até caber
-        shown = format_driver_name(car.driver_name, get_relative_options(self.options).name_format)
+        shown = numfmt.name_case(format_driver_name(car.driver_name, get_relative_options(self.options).name_format),
+                                 self._tf.name_case)
         if g.compact:  # compacto: fonte fixa e o nome é cortado com "…" (como no print de referência)
             p.setFont(make_font(NAME_FONT_PX - 1, True))
             name = p.fontMetrics().elidedText(shown, Qt.ElideRight, int(avail))
         else:
             p.setFont(fit_font(p, shown, NAME_FONT_PX, avail, True))
             name = shown
-        p.drawText(QRectF(g.name_x + slot, y, avail, ROW_H), Qt.AlignLeft | Qt.AlignVCenter, name)
+        p.drawText(QRectF(g.name_x + slot, y, avail, ROW_H), _ALIGN.get(self._tf.name_align, Qt.AlignLeft) | Qt.AlignVCenter, name)
         p.restore()
         self._license_and_rating(p, y, car, view, get_relative_options(self.options).show_sr,
                                  get_relative_options(self.options).show_irating)
@@ -284,11 +379,12 @@ class RelativeModule(ModuleWindow):
 
     def _me_row(self, p: QPainter, w: float, y: float, view: RelativeView) -> None:
         me = view.me
-        bg = QColor(icons.GOLD)
-        bg.setAlphaF(0.62)
+        bg = QColor(self._rs.me_hex())
+        bg.setAlphaF(self._rs.me_alpha())
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
         p.drawRect(QRectF(0, y + 1, w, ROW_H - 2))
+        self._column_bgs(p, y)
         self._common_cells(p, y, me, view, True)
         if not me.license_class:  # LMU: Driver Rank / Safety Rank informados (sem iRating)
             x = self._geo.lic_x
@@ -325,13 +421,23 @@ class RelativeModule(ModuleWindow):
         dim = (0.6 if e.finished_left else 0.4) if not e.present else (0.6 if e.in_pit else (1.0 if e.same_class else 0.85))  # ausente: bem apagado
         p.setOpacity(base * dim * an.alpha * an.content_alpha)
         bg = QColor(theme.PANEL_ALT)
-        bg.setAlphaF(0.78 if k % 2 == 0 else 0.5)
+        bg.setAlphaF(self._rs.row_alpha(k))
         if e.fight:  # destaque especial: disputa direta por posição
             bg = QColor(theme.RED)
             bg.setAlphaF(0.18 + 0.20 * pulse)
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
         p.drawRect(QRectF(0, y + 1, w, ROW_H - 2))
+        if k in self._rivals:  # rival direto: véu e faixa na lateral
+            rv = QColor(self._rs.rival_hex())
+            rv.setAlphaF(0.22)
+            p.setBrush(rv)
+            p.drawRect(QRectF(0, y + 1, w, ROW_H - 2))
+            rv.setAlphaF(0.9)
+            p.setBrush(rv)
+            p.drawRect(QRectF(w - 4, y + 1, 4, ROW_H - 2))
+        self._proximity_veils(p, w, y, e)
+        self._column_bgs(p, y)
         if an.flash:  # ultrapassagem: verde = eu passei o carro, vermelho = ele passou por mim
             flash = QColor(theme.GREEN if an.flash > 0 else theme.RED)
             flash.setAlphaF(0.42 * abs(an.flash))
@@ -345,24 +451,73 @@ class RelativeModule(ModuleWindow):
             p.setPen(QColor(theme.WHITE))
             p.setBrush(Qt.NoBrush)
             p.drawRect(QRectF(1, y + 1.5, w - 2, ROW_H - 3))
-        self._common_cells(p, y, e.car, view, e.fight, 38.0 if (not e.present or e.in_pit or e.lap_diff != 0) else 0.0)
+        warn = self._class_warning(e)
+        reserve = 38.0 if (not e.present or e.in_pit or e.lap_diff != 0) else 0.0
+        self._common_cells(p, y, e.car, view, e.fight, reserve + (62.0 if warn else 0.0))
         # marcas: PIT e voltas de diferença, no fim do nome
         g = self._geo
         tag_x = g.name_x + g.name_w - 34
+        if warn:  # classe mais rápida chegando por trás: seta e distância
+            dist = f"{abs(e.distance_m):.0f} m" if e.distance_m is not None else e.gap_text_fmt(self._tf)
+            icons.pill(p, QRectF((tag_x - 64.0) if reserve else (tag_x - 26.0), y + 5, 60, ROW_H - 10), theme.YELLOW,
+                       f"▲ {dist}", fg="#111111", px=13, radius=3)
         if not e.present:
             icons.pill(p, QRectF(tag_x, y + 6, 34, ROW_H - 12), "#5a5a63", "OUT", px=12, radius=3)
         elif e.in_pit:
             icons.pill(p, QRectF(tag_x, y + 6, 34, ROW_H - 12), theme.YELLOW, "PIT", px=12, radius=3)
         elif e.lap_diff != 0:
-            p.setPen(QColor(theme.BLUE if e.lap_diff > 0 else theme.GRAY))
+            chosen = self._ex.lapdiff_plus_color if e.lap_diff > 0 else self._ex.lapdiff_minus_color
+            p.setPen(QColor(rowstyle.PALETTE[chosen][1] if chosen in rowstyle.PALETTE else (theme.BLUE if e.lap_diff > 0 else theme.GRAY)))
             p.setFont(make_font(15, True))
             p.drawText(QRectF(tag_x, y, 34, ROW_H), Qt.AlignRight | Qt.AlignVCenter, f"{e.lap_diff:+d}L")
         # caixa de gap colorida + seta de tendência
         bg_color, alpha = _BOX_BG.get(e.box, _BOX_BG["neutral"])
-        fg = "#111111" if e.box == STATE_ALERT else theme.WHITE
-        icons.pill(p, QRectF(g.gap_x, y + 4, g.gap_w, ROW_H - 8), bg_color, e.gap_text, fg=fg, px=18, radius=3, alpha=alpha)
+        fg = "#111111" if e.box == STATE_ALERT else (self._rs.text_color("gap") or theme.WHITE)
+        icons.pill(p, QRectF(g.gap_x, y + 4, g.gap_w, ROW_H - 8), bg_color, e.gap_text_fmt(self._tf), fg=fg, px=18, radius=3, alpha=alpha)
         self._trend_arrow(p, g.right - g.arrow_w / 2, y + ROW_H / 2, e)
         p.setOpacity(base)
+
+    def _proximity_veils(self, p: QPainter, w: float, y: float, e: RelativeEntry) -> None:
+        """Linha acende quando o carro está perto (limites separados à frente e atrás) e, opcionalmente, tinge
+        aproximando/afastando (mais forte quanto mais rápido) e avisa de classe mais rápida chegando."""
+        ex = self._ex
+        if not e.present:
+            return
+
+        def veil(color: str, alpha: float, edge: bool = False) -> None:
+            c = QColor(color)
+            c.setAlphaF(min(1.0, alpha))
+            p.setPen(Qt.NoPen)
+            p.setBrush(c)
+            p.drawRect(QRectF(0, y + 1, w, ROW_H - 2))
+            if edge:
+                c.setAlphaF(0.9)
+                p.setBrush(c)
+                p.drawRect(QRectF(0, y + 1, 4, ROW_H - 2))
+
+        if ex.approach and e.closing_rate is not None and e.trend in ("closing", "receding"):
+            k = min(1.0, abs(e.closing_rate) / RATE_FULL)
+            hexc = rowstyle.PALETTE[ex.closing_color if e.trend == "closing" else ex.receding_color][1]
+            veil(hexc, 0.08 + 0.34 * k)
+        thr = ex.prox_ahead_s if e.side == "ahead" else ex.prox_behind_s
+        if thr and e.gap_s is not None and e.gap_s <= thr:
+            veil(rowstyle.PALETTE[ex.prox_color][1], 0.16 + 0.32 * (1.0 - e.gap_s / thr), edge=True)
+
+    def _class_warning(self, e: RelativeEntry) -> bool:
+        ex = self._ex
+        return bool(ex.class_warning and e.present and e.side == "behind" and e.faster_class and e.trend != "receding"
+                    and e.gap_s is not None and e.gap_s <= ex.class_warn_s)
+
+    def _column_bgs(self, p: QPainter, y: float) -> None:
+        """Fundo próprio das colunas nome e diferença (opção de cor por coluna)."""
+        g = self._geo
+        for key, x, wid in (("name", g.name_x, g.name_w), ("gap", g.gap_x, g.gap_w)):
+            col = self._rs.bg_color(key)
+            if col:
+                c = QColor(col)
+                c.setAlphaF(0.45)
+                p.setBrush(c)
+                p.drawRect(QRectF(x, y + 1, wid, ROW_H - 2))
 
     @staticmethod
     def _trend_arrow(p: QPainter, cx: float, cy: float, e: RelativeEntry) -> None:

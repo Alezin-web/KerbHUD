@@ -1,3 +1,50 @@
+## 0.20.0
+
+![Novidades da 0.20](novidades-0.20.0.png)
+
+**Novidades**
+* **Cores e destaque das linhas (Standings e Relative)**, na nova aba **Cores** da janela Config:
+  * **Cor e intensidade da minha linha** (11 cores), e destaque opcional dos **rivais diretos** (carro da frente e de trás) com cor própria.
+  * **Zebra** ligada/desligada e **opacidade do fundo** das linhas (0 a 100%).
+  * **Cor de cada classe** (as 4 primeiras, numeradas pela mais rápida) no selo, na faixa e no número.
+  * **Cor do texto e fundo por coluna**: nome, melhor volta, última volta, diferença e intervalo (Standings); nome e diferença (Relative).
+  * **Tema das linhas**: escuro (padrão), claro ou alto contraste, e **modo daltônico** (azul/laranja no lugar de verde/vermelho).
+* **Formato dos números e textos (Standings e Relative)**, na nova aba **Textos** da janela Config:
+  * **Casas decimais da diferença** (automático, 1, 2 ou 3) e **sinal** (+/-) ligado ou só o número.
+  * **Casas decimais do tempo de volta** (Standings): 1:23.456, 1:23.45 ou 1:23.4.
+  * **Texto na linha do líder** (Standings): traço, LEAD, zero ou em branco.
+  * **Nome do piloto**: normal, MAIÚSCULAS ou minúsculas; alinhado à esquerda, centralizado ou à direita; e **largura extra** da coluna do nome.
+* **Voltas no Standings**, na nova aba **Voltas** da janela Config e em duas colunas novas (desligadas por padrão):
+  * **Melhor volta recente**: a melhor entre as últimas 3, 5 ou 10 voltas de cada piloto.
+  * **Variação do ritmo**: a última volta menos a de N voltas antes (verde = ficou mais rápido, vermelho = mais lento).
+  * **Última volta colorida** (opcional): roxa quando é a melhor da classe, verde quando o piloto bateu a própria melhor.
+  * **Melhor volta da classe**: pílula roxa (como sempre), só o texto roxo ou sem destaque.
+* **Relative com mais personalização** (Config do Relative):
+  * **Destaque de proximidade**: a linha do carro da frente e/ou de trás acende quando ele chega a menos de 0,5 a 5 s (limites separados, com cor própria); fica mais forte quanto mais perto.
+  * **Cores de aproximação**: quem se aproxima e quem se afasta ganham cores diferentes, mais fortes conforme a velocidade.
+  * **Aviso de classe mais rápida** chegando por trás, com a distância em metros.
+  * **Cor do +1L / -1L** (carros uma volta à frente ou atrás) à escolha.
+  * **Carros na garagem/fora da pista** (apagados) podem ser desligados; até **10 carros** à frente e atrás.
+  * **Ordem das colunas** (número, nome, licença, iRating) e **altura extra das linhas**, sem mudar o tamanho do texto.
+* **Colunas novas no Standings** (desligadas por padrão, em "Colunas"):
+  * **Modelo do carro**, **paradas nos boxes**, **voltas no stint atual** e **posições ganhas/perdidas no último minuto**.
+  * **Penalidades** e **pedido de parada** de cada piloto (LMU, que informa esses dados) e **integridade do seu carro** (dano por região, na cor do nível).
+  * Opção de mostrar a **porcentagem de energia (NRG)** na cor do nível (verde, amarelo, vermelho).
+  * Paradas e stint são contados pelo KerbHUD quando o jogo não informa; quem entra no meio da sessão começa a contar dali.
+* **Estrutura do Standings** (nova aba **Estrutura** e novos grupos em **Colunas**):
+  * **Favoritos**: escreva nomes (ou parte deles) e `#número` de carro separados por vírgula; esses pilotos ficam **sempre visíveis** (com "…" onde pula posições) e **destacados** com a cor escolhida.
+  * **Linha em branco entre as classes** (multiclasse).
+  * **Itens do cabeçalho**: escolha tempo, incidentes, volta, quantidade de pilotos e, opcionalmente, **SOF** e **temperatura do ar e da pista**.
+  * **Colunas diferentes em treino, qualificação e corrida**: três conjuntos de colunas, trocados sozinhos conforme a sessão.
+  * **Intervalo (Int) com ajustes próprios**: casas decimais, sinal e texto do líder separados da diferença (Gap).
+* **Perfis automáticos** (Configurações > nova aba **Perfis automáticos**): o KerbHUD troca o layout sozinho conforme o **jogo, a pista e o carro**. Uma regra por linha, `jogo | pista | carro => layout` (campo vazio vale para qualquer um; pista e carro casam por pedaço do nome; vale a regra mais específica). A troca acontece uma vez, alguns segundos depois de entrar na sessão; trocar o layout na mão vale até a pista ou o carro mudar. Vem desligado.
+* **Tamanho do volante** (Config do Inputs): 100%, 125% ou 150%. Nos tamanhos maiores o número de graus do volante não aparece (falta espaço).
+* **Colunas novas alargam o Standings:** ligar uma coluna (no menu ou nas configurações) agora aumenta a largura da janela na hora, em vez de espremer ou cobrir as colunas que já estavam ligadas. Desligar encolhe de volta.
+* **Visual compacto no Standings** (Config > Geral): colunas mais estreitas, o módulo fica menos largo.
+* **Temperatura no rodapé do Relative:** da pista, do ar ou das duas. (No Standings continua em Estrutura > Itens do cabeçalho.)
+* **Track Map:** número das curvas (calculado pela forma do traçado, a partir da linha de largada) e marca do início de cada setor (S2, S3...). Cada um liga e desliga nas opções do módulo.
+
+
 ## 0.19.7
 
 **Correções**
