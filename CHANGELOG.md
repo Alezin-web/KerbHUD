@@ -1,3 +1,9 @@
+## 0.20.3
+
+**Correções**
+* **Spotter: a pílula de dentro agora entra e sai pelas pontas da cápsula.** Quando um carro se aproxima, a pílula aparece pela ponta de onde ele vem (por baixo se vem de trás, por cima se vem da frente), anda junto com ele e, quando ele passa e sai da lateral, ela sai pela outra ponta e a cápsula some. Antes ela ficava parada na ponta e só desaparecia com o fade. O resto do Spotter não mudou.
+* **Spotter (Barra Clássica): a barra de dentro agora também entra e sai pelas pontas da moldura**, como a pílula da cápsula, em vez de ficar parada piscando. O visual não mudou, só ganhou a animação.
+
 ## 0.20.2
 
 **Novidades**

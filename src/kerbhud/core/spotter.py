@@ -162,6 +162,30 @@ def pill_target(off: Optional[float], count: int) -> float:
     return 0.5 - max(-1.0, min(1.0, off / CAR_HALF_LEN_M)) * 0.5
 
 
+PILL_REACH = 0.85  # quanto a pílula passa do fim da cápsula quando o carro está na borda da zona (0,5 = só encosta)
+PILL_OUT_TOP, PILL_OUT_BOTTOM = -0.8, 1.8  # pílula totalmente fora da cápsula (por cima / por baixo)
+
+
+def pill_goal(off: Optional[float]) -> float:
+    """Posição da pílula (0 = topo, 1 = base; passa de 0 e de 1 = parte dela fica fora da cápsula e é cortada).
+    Carro na borda da zona (5,5 m à frente ou atrás) = pílula quase fora; emparelhado = no meio. Sem posição: no meio."""
+    if off is None:
+        return 0.5
+    return 0.5 - max(-1.5, min(1.5, off / CAR_HALF_LEN_M)) * PILL_REACH
+
+
+def pill_entry(off: Optional[float]) -> float:
+    """De onde a pílula começa ao aparecer um carro: totalmente fora, do lado de onde ele vem (à frente = por cima)."""
+    if off is None:
+        return 0.5
+    return PILL_OUT_TOP if off > 0 else PILL_OUT_BOTTOM
+
+
+def pill_exit(pos: float) -> float:
+    """Para onde a pílula vai quando o carro sai da lateral: continua para o lado em que já estava, até sair da cápsula."""
+    return PILL_OUT_TOP if pos < 0.5 else PILL_OUT_BOTTOM
+
+
 class SpotterTracker:
     """Mantém o último aviso por `HOLD_S` depois que o carro sai da zona."""
 
@@ -170,6 +194,12 @@ class SpotterTracker:
         self._last = [0.0, 0.0]  # instante em que cada lado esteve ocupado pela última vez
         self._count = [0, 0]
         self._off: list[Optional[float]] = [None, None]
+        self._live = [False, False]  # há carro AGORA em cada lado (sem a espera de `HOLD_S`)
+
+    @property
+    def live(self) -> tuple[bool, bool]:
+        """Carro de fato ao lado neste instante; `offsets`/a contagem ainda seguram o aviso por HOLD_S depois que ele sai."""
+        return self._live[0], self._live[1]
 
     @property
     def offsets(self) -> tuple[Optional[float], Optional[float]]:
@@ -179,6 +209,7 @@ class SpotterTracker:
     def update(self, snap: Snapshot) -> Optional[tuple[int, int]]:
         now = self._clock()
         cur = side_traffic(snap)
+        self._live = [bool(cur and cur[0] > 0), bool(cur and cur[1] > 0)]
         if cur is not None:
             for i, o in enumerate(side_offsets(snap)):
                 if o is not None:

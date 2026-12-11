@@ -1,3 +1,10 @@
+## 0.20.3
+
+**Fixes**
+* **LMU: the overlay no longer stays on screen in the menus.** When you leave the session or are in the game's menus (which stop updating data), the overlay showed the last data forever. Now, after ~4 s without updates, it understands there is no session and clears/hides (in the "Only on track"/"Only in garage" modes). A pause longer than 4 s also clears the overlay until the game resumes.
+* **Spotter: the inner pill now slides in and out through the ends of the capsule.** When a car approaches, the pill enters from the end the car comes from (from below if it comes from behind, from above if it comes from ahead), moves with it, and when the car passes and leaves your side it exits through the other end and the capsule fades. Before, it stayed stuck at the end and only vanished with the fade. The rest of the Spotter is unchanged.
+* **Spotter (Classic Bar): the inner bar now also slides in and out through the ends of the frame**, like the capsule pill, instead of sitting still and blinking. The look is unchanged, it only gained the animation.
+
 ## 0.20.2
 
 **New**
@@ -58,7 +65,6 @@
 ## 0.19.7
 
 **Fixes**
-* **LMU: the overlay no longer stays on screen in the menus.** When you leave the session or are in the game's menus (which stop updating data), the overlay showed the last data forever. Now, after ~4 s without updates, it understands there is no session and clears/hides (in the "Only on track"/"Only in garage" modes). A pause longer than 4 s also clears the overlay until the game resumes.
 
 ## 0.19.6
 
