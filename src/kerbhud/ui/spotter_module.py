@@ -13,7 +13,7 @@ import time
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
 
-from ..core.spotter import CAR_HALF_LEN_M, SpotterTracker, get_bar_w, get_gap, get_mode, get_style, pill_target
+from ..core.spotter import CAR_HALF_LEN_M, SpotterTracker, get_bar_w, get_gap, get_mode, get_style, pill_entry, pill_exit, pill_goal, pill_target
 from . import theme
 from .module_base import ModuleWindow, make_font
 
@@ -40,7 +40,8 @@ class SpotterModule(ModuleWindow):
         self._tracker = SpotterTracker()
         self._sides = None
         self._alpha = [0.0, 0.0]
-        self._pill = [0.5, 0.5]  # posição animada da pílula em cada cápsula
+        self._pill = [0.5, 0.5]  # posição animada da pílula em cada cápsula (passa de 0..1 ao entrar/sair: é cortada)
+        self._was_live = [False, False]
         self._dt = 0.0
         self._t = time.monotonic()
 
@@ -93,13 +94,22 @@ class SpotterModule(ModuleWindow):
             slide = (1.0 - a) ** 2 * bw * 0.9  # entra deslizando da borda e sai de volta para ela
             p.save()
             p.setOpacity(p.opacity() * alpha)
-            if get_style(self.options) == "capsule":
+            live = self._tracker.live[i]
+            if live and not self._was_live[i]:
+                self._pill[i] = pill_entry(offs[i])  # carro chegando: a barra entra pela ponta de onde ele vem
+            self._was_live[i] = live
+            if n >= 2:
                 goal = pill_target(offs[i], n)
-                if n:  # só persegue a posição enquanto há carro; ao sair, a pílula fica onde estava e some com o fade
-                    self._pill[i] += (goal - self._pill[i]) * (1.0 - math.exp(-self._dt * 14.0))
+            elif live:
+                goal = pill_goal(offs[i])
+            else:
+                goal = pill_exit(self._pill[i])  # o carro saiu da lateral: a barra sai pela ponta e a moldura some
+            if n:  # só persegue a posição enquanto há carro; sem carro, fica onde estava e some com o fade
+                self._pill[i] += (goal - self._pill[i]) * (1.0 - math.exp(-self._dt * 14.0))
+            if get_style(self.options) == "capsule":
                 self._capsule(p, x + (-slide if i == 0 else slide), top, bw, bh, n, self._pill[i], time.monotonic())
             else:
-                self._bar(p, x + (-slide if i == 0 else slide), top, bw, bh, n, offs[i], time.monotonic())
+                self._bar(p, x + (-slide if i == 0 else slide), top, bw, bh, n, offs[i], time.monotonic(), self._pill[i])
             p.restore()
 
     @staticmethod
@@ -115,17 +125,22 @@ class SpotterModule(ModuleWindow):
         ix, iy, iw, ih = x + pad, y0 + pad, bw - 2 * pad, bh - 2 * pad
         two = n >= 2
         ph = ih * (0.30 if two else 0.38)
-        spots = [0.0, 1.0] if two else [max(0.0, min(1.0, frac))]
+        spots = [0.0, 1.0] if two else [frac]  # a pílula pode passar das pontas: ela é cortada pela cápsula (entra e sai)
         grad = QLinearGradient(QPointF(ix, iy), QPointF(ix, iy + ih))
         grad.setColorAt(0.0, QColor(TOP))
         grad.setColorAt(1.0, QColor(BOTTOM))
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(grad))
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(ix, iy, iw, ih), iw / 2, iw / 2)
+        p.save()
+        p.setClipPath(clip)
         for f in spots:
             p.drawRoundedRect(QRectF(ix, iy + f * (ih - ph), iw, ph), iw / 2, iw / 2)
+        p.restore()
 
     @staticmethod
-    def _bar(p: QPainter, x: float, y0: float, bw: float, bh: float, n: int, off, now: float) -> None:
+    def _bar(p: QPainter, x: float, y0: float, bw: float, bh: float, n: int, off, now: float, frac: float = 0.5) -> None:
         pulse = 0.5 + 0.5 * math.sin(now * 2 * math.pi * 1.8) if n else 0.0
         edge = QColor(TOP) if n else QColor(255, 255, 255)
         edge.setAlphaF(0.16 + 0.34 * pulse if n else 0.16)
@@ -139,18 +154,22 @@ class SpotterModule(ModuleWindow):
         grad.setColorAt(1.0, QColor(BOTTOM))
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(grad))
+        inner = QPainterPath()
+        inner.addRoundedRect(QRectF(ix, iy, iw, ih), 6, 6)
+        p.save()
+        p.setClipPath(inner)  # a barra entra e sai pelas pontas: o que passa da moldura é cortado
         if n >= 2:  # dois carros: dois blocos
             gap = 6.0
             hh = (ih - gap) / 2
             for y in (iy, iy + hh + gap):
                 p.drawRoundedRect(QRectF(ix, y, iw, hh), 6, 6)
+            fill = QRectF(ix, iy, iw, ih)
         else:
-            p.drawRoundedRect(QRectF(ix, iy, iw, ih), 6, 6)
+            shift = max(-1.0, min(1.0, (frac - 0.5) / 1.3)) * ih  # 0 = barra cheia (carro ao lado); ±ih = toda fora
+            fill = QRectF(ix, iy + shift, iw, ih)
+            p.drawRoundedRect(fill, 6, 6)
+        p.setClipRect(fill, Qt.IntersectClip)  # brilho e linha do carro andam junto com a barra
         if n:  # brilho que sobe pela barra, como um carro passando
-            clip = QPainterPath()
-            clip.addRoundedRect(QRectF(ix, iy, iw, ih), 6, 6)
-            p.save()
-            p.setClipPath(clip)
             band = ih * 0.5
             top_y = iy + ih - ((now % 1.1) / 1.1) * (ih + band)
             sweep = QLinearGradient(QPointF(ix, top_y), QPointF(ix, top_y + band))
@@ -160,12 +179,12 @@ class SpotterModule(ModuleWindow):
             p.setPen(Qt.NoPen)
             p.setBrush(QBrush(sweep))
             p.drawRect(QRectF(ix, top_y, iw, band))
-            p.restore()
         # linha fina: onde está o carro (topo = 5,5 m à frente; base = 5,5 m atrás)
-        frac = DEFAULT_MARK if off is None else 0.5 - max(-1.0, min(1.0, off / CAR_HALF_LEN_M)) * 0.5
-        y = iy + 4 + frac * (ih - 8)
+        lf = DEFAULT_MARK if off is None else 0.5 - max(-1.0, min(1.0, off / CAR_HALF_LEN_M)) * 0.5
+        y = iy + 4 + lf * (ih - 8)
         p.setPen(QPen(QColor(255, 255, 255, 215), 1.5))
         p.drawLine(QPointF(ix + 2, y), QPointF(ix + iw - 2, y))
+        p.restore()
 
 
 class SpotterRightModule(SpotterModule):
