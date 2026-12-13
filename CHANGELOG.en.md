@@ -1,3 +1,8 @@
+## 0.20.4
+
+**Fixes**
+* **Standings: the "NRG" title no longer shows when the first class in the list has no NRG.** Before, in a race where the first class (for example LMP2) has no virtual energy, the "NRG" title still showed in the header even though that class has no column. It now only shows when the first class has NRG; classes that have it keep the column.
+
 ## 0.20.3
 
 **Fixes**

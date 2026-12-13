@@ -1,3 +1,8 @@
+## 0.20.4
+
+**Correções**
+* **Standings: o título "NRG" não aparece mais quando a primeira classe da lista não tem NRG.** Antes, numa corrida em que a primeira classe (por exemplo LMP2) não tem energia virtual, o título "NRG" ainda aparecia no cabeçalho, mesmo sem a coluna nela. Agora ele só aparece quando a primeira classe tem NRG; as classes que têm continuam com a coluna.
+
 ## 0.20.3
 
 **Correções**

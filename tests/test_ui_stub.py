@@ -1548,6 +1548,27 @@ class TestUiWithStub(unittest.TestCase):
         self.assertIsNone(win.panel_segments(1400.0, 900.0))
         p = MagicMock(); win.paint_content(p, 1400.0, 900.0)  # desenha sem erro
 
+    def test_standings_nrg_title_hidden_when_first_class_has_no_nrg(self):
+        import time
+        from unittest import mock
+        from kerbhud.providers.demo import DemoProvider as _DP
+        from kerbhud.ui import standings_module as sm
+        win = self.modules.create_module("standings")
+        win.options = {"columns": {"nrg": True}}
+        d = _DP("lmu")
+        d._t0 = time.monotonic() - 20
+        win.snapshot = d.poll()
+        real = sm.nrg_line_widths
+
+        def titles(widths):
+            p = MagicMock()
+            with mock.patch.object(sm, "nrg_line_widths", lambda *a, **k: widths(real(*a, **k))):
+                win.paint_content(p, 1400.0, 900.0)
+            return [c.args[-1] for c in p.drawText.call_args_list if c.args and c.args[-1] == "NRG"]
+
+        self.assertTrue(titles(lambda w: [max(w)] + list(w[1:])))  # 1ª classe com NRG: o título aparece
+        self.assertFalse(titles(lambda w: [max(w) - 50.0] + list(w[1:])))  # 1ª classe sem NRG: não aparece
+
     def test_move_overlay_to_another_monitor(self):
         om = self.om
         screens = [self.ScreenInfo("S1", 0, 0, 1920, 1080), self.ScreenInfo("S2", 1920, 0, 1920, 1080)]

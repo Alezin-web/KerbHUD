@@ -223,9 +223,10 @@ class StandingsModule(ModuleWindow):
         self._cmap = rowstyle.class_color_map(((r.class_color, r.car.position) for r in view.rows), self._rs)
         df, hf = opts.driver_factor, opts.header_factor
         self._tick_times(prep.times_hidden, self._clock())
-        self._top_bar(p, w, view, cols, hf, df)
-
         lines = prep.lines
+        # a 1ª classe da lista não tem NRG: o título "NRG" não aparece sobre ela (as outras classes seguem com a coluna)
+        nrg_w = nrg_line_widths(lines, cols, w / df)
+        self._top_bar(p, w, view, cols, hf, df, hide_nrg=bool(nrg_w) and nrg_w[0] < w / df - 0.01)
         self._rivals = self._rival_rows(lines) if self._rs.rivals else set()
         now = self._clock()
         self._anim.enabled = opts.animations
@@ -324,11 +325,11 @@ class StandingsModule(ModuleWindow):
         return self._text(p, x + INFO_HELMET_PX * 1.2 + 6, str(bar.cars_count), INFO_FONT_PX, theme.WHITE, draw=draw)
 
     def _top_bar(self, p: QPainter, w: float, view: StandingsView, cols: list[ColumnSpec], hf: float = 1.0,
-                 df: float = 1.0) -> None:
+                 df: float = 1.0, hide_nrg: bool = False) -> None:
         bar = view.bar
         # a linha de cima nunca invade os títulos das colunas: se o "Tamanho do cabeçalho" não couber, encolhe só o
         # necessário (mínimo 60% do tamanho de sempre)
-        titled = [(c.x + (NRG_ICON_X if c.key == "nrg" else 0.0)) * df for c in cols if self._title(c.key, get_standings_options(self.options))]
+        titled = [(c.x + (NRG_ICON_X if c.key == "nrg" else 0.0)) * df for c in cols if self._title(c.key, get_standings_options(self.options)) and not (hide_nrg and c.key == "nrg")]
         info_scale = hf
         if titled:
             width = float(self._info_row(p, bar, draw=False))
@@ -343,7 +344,7 @@ class StandingsModule(ModuleWindow):
         p.setPen(QColor(theme.GRAY))
         for c in cols:
             title = self._title(c.key, get_standings_options(self.options))
-            if title:
+            if title and not (hide_nrg and c.key == "nrg"):
                 shift = NRG_ICON_X if c.key == "nrg" else 0.0  # o título fica sobre a bateria
                 avail = (c.w - 4 - shift) * df
                 moved = self._times_anim(p, c.key)
