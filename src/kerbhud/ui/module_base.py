@@ -14,7 +14,7 @@ import time
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from ..core import winapi
@@ -97,6 +97,7 @@ class ModuleWindow(QWidget):
     ANCHOR_TOPLEFT = False
     #: True enquanto o módulo tem uma animação em curso (o gerenciador pede novo desenho)
     is_animating = False
+    fast_anim = False  # animação curta que pede repintura a ~60 Hz (entrada/saída de avisos)
     #: True = TEXTO DE TAMANHO FIXO: a janela só define a área visível (mais/menos linhas e colunas); o
     #: tamanho do texto vem de `options["scale"]` e só muda arrastando o quadrado vermelho (modo de edição) / menu "Tamanho do texto".
     FIXED_SCALE = False
@@ -299,15 +300,35 @@ class ModuleWindow(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
+        w, h = self.width(), self.height()
+        self._fade = self.frame_alpha(w, h) * self._step_vis()
+        self.render_to(p, w, h)
+        p.end()
+
+    def render_image(self, w: int, h: int, dpr: float = 1.0):
+        """Desenha o módulo numa imagem transparente (Link de OBS): o mesmo desenho da tela, sem a moldura do modo de
+        edição e sem o fade de aparecer/sumir da janela (a visibilidade no OBS é decidida antes). `dpr` = escala do
+        Windows (125%, 150%...): a imagem sai em pixels reais, nítida no OBS."""
+        img = QImage(max(1, int(round(w * dpr))), max(1, int(round(h * dpr))), QImage.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(dpr)
+        img.fill(Qt.transparent)
+        p = QPainter(img)
+        keep_fade, keep_edit = self._fade, self._edit
+        try:
+            self._fade, self._edit = self.frame_alpha(w, h), False
+            self.render_to(p, float(w), float(h))
+        finally:
+            self._fade, self._edit = keep_fade, keep_edit
+            p.end()
+        return img
+
+    def render_to(self, p: QPainter, w: float, h: float) -> None:
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setRenderHint(QPainter.TextAntialiasing, True)
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)  # logos reduzidas com suavização
-        w, h = self.width(), self.height()
-        self._fade = self.frame_alpha(w, h) * self._step_vis()
         p.setOpacity(self.effective_opacity)
         if self.FIXED_SCALE:
             self._paint_fixed(p, w, h)
-            p.end()
             return
         dw, dh = self.design_size()
         s = min(w / dw, h / dh)
@@ -317,12 +338,13 @@ class ModuleWindow(QWidget):
         # janela tiver outra proporção, sobra margem transparente em vez de um painel gordo.
         ox, oy = (0.0, 0.0) if self.ANCHOR_TOPLEFT else ((w - dw * s) / 2, (h - dh * s) / 2)
         uw, uh = self.layout_size(dw, dh)  # área realmente usada (o painel não cobre linhas que não existem)
+        px0, py0, pw, ph = self.panel_rect(dw, dh) or (0.0, 0.0, uw, uh)
         bg = QColor(theme.PANEL)
-        bg.setAlphaF(theme.PANEL_BG_ALPHA)
+        bg.setAlphaF(self.panel_alpha())
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
         if self.PANEL_BG and uw > 0 and uh > 0:
-            p.drawRoundedRect(QRectF(ox + 0.5, oy + 0.5, uw * s - 1, uh * s - 1), radius, radius)
+            p.drawRoundedRect(QRectF(ox + px0 * s + 0.5, oy + py0 * s + 0.5, pw * s - 1, ph * s - 1), radius, radius)
 
         p.save()
         p.translate(ox, oy)
@@ -333,7 +355,19 @@ class ModuleWindow(QWidget):
 
         if self._edit:
             self._paint_edit_chrome(p, w, h, radius)
-        p.end()
+
+    def panel_alpha(self) -> float:
+        """Opacidade do fundo do painel (0..1). Módulos com a opção "Opacidade do fundo" sobrescrevem."""
+        return theme.PANEL_BG_ALPHA
+
+    def hidden_by_state(self, snap) -> bool:
+        """True = o próprio módulo pede para sumir agora (ex.: Clima e Vento desligado na garagem/replay)."""
+        return False
+
+    def panel_rect(self, aw: float, ah: float) -> Optional[tuple]:
+        """Retângulo (x, y, largura, altura), em unidades de desenho, que o painel de fundo cobre quando não é a área
+        toda de `layout_size` (ex.: Relative com as faixas do aviso na margem). None (padrão) = a área de `layout_size`."""
+        return None
 
     def panel_segments(self, aw: float, ah: float) -> Optional[list]:
         """Módulos de escala fixa podem ter um painel com larguras diferentes por trecho: lista de (y0, y1, largura) em
@@ -367,7 +401,7 @@ class ModuleWindow(QWidget):
                 self._paint_edit_chrome(p, w, h, radius)
             return
         bg = QColor(theme.PANEL)
-        bg.setAlphaF(theme.PANEL_BG_ALPHA)
+        bg.setAlphaF(self.panel_alpha())
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
         segs = self.panel_segments(aw, ah)
@@ -389,25 +423,56 @@ class ModuleWindow(QWidget):
         if self._edit:
             self._paint_edit_chrome(p, w, h, radius)
 
+    def chrome_rect(self, w: Optional[float] = None, h: Optional[float] = None) -> tuple[float, float, float, float]:
+        """Onde o módulo está DESENHADO dentro da janela (px): é ali que fica o quadrado vermelho do modo de edição e
+        de onde se puxa para mudar a escala. A janela pode ser maior (margem transparente), então o quadrado segue o
+        painel, não a janela. Sem nada desenhado: a janela toda."""
+        w = float(self.width() if w is None else w)
+        h = float(self.height() if h is None else h)
+        try:
+            if self.FIXED_SCALE:
+                s = self.fixed_scale_px()
+                mw, mh = self.min_design()
+                if mw and mh:
+                    s = max(min(s, w / mw, h / mh), 0.01)
+                uw, uh = self.layout_size(w / s, h / s)
+                x0, y0, x1, y1 = 0.0, 0.0, uw * s, uh * s
+            else:
+                dw, dh = self.design_size()
+                s = min(w / dw, h / dh)
+                ox, oy = (0.0, 0.0) if self.ANCHOR_TOPLEFT else ((w - dw * s) / 2, (h - dh * s) / 2)
+                uw, uh = self.layout_size(dw, dh)
+                px0, py0, pw, ph = self.panel_rect(dw, dh) or (0.0, 0.0, uw, uh)
+                x0, y0 = ox + min(0.0, px0) * s, oy + min(0.0, py0) * s
+                x1, y1 = ox + max(uw, px0 + pw) * s, oy + max(uh, py0 + ph) * s
+            x0, y0 = max(0.0, x0), max(0.0, y0)
+            x1, y1 = min(w, x1), min(h, y1)
+            if x1 - x0 < 24 or y1 - y0 < 16:
+                return 0.0, 0.0, w, h
+            return x0, y0, x1 - x0, y1 - y0
+        except (TypeError, ValueError, ZeroDivisionError, AttributeError):
+            return 0.0, 0.0, w, h
+
     def _paint_edit_chrome(self, p: QPainter, w: int, h: int, radius: float = 6.0) -> None:
+        x, y, cw, ch = self.chrome_rect(w, h)
         pen = QPen(QColor(theme.RED), 1.5, Qt.DashLine)
         p.setPen(pen)
         p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), radius, radius)
-        # etiqueta com nome e tamanho
-        label = f"{self.spec.title}  {w}x{h}  op {int(self._opacity * 100)}%"
+        p.drawRoundedRect(QRectF(x + 1, y + 1, cw - 2, ch - 2), radius, radius)
+        # etiqueta com nome e tamanho (do que aparece, não da janela)
+        label = f"{self.spec.title}  {int(round(cw))}x{int(round(ch))}  op {int(self._opacity * 100)}%"
         p.setFont(make_font(11, True))
         fm = p.fontMetrics()
-        tw = fm.horizontalAdvance(label) + 12
+        tw = float(fm.horizontalAdvance(label)) + 12
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(theme.RED))
-        p.drawRoundedRect(QRectF(0, 0, min(tw, w), 18), 4, 4)
+        p.drawRoundedRect(QRectF(x, y, min(tw, cw), 18), 4, 4)
         p.setPen(QColor(theme.WHITE))
-        p.drawText(QPointF(6, 13), label)
-        # cantos de redimensionamento
+        p.drawText(QPointF(x + 6, y + 13), label)
+        # cantos de redimensionamento (nos cantos do quadrado, não da janela)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(theme.RED))
-        for hx, hy in ((w - 8, 0), (0, h - 8), (w - 8, h - 8)):
+        for hx, hy in ((x + cw - 8, y), (x, y + ch - 8), (x + cw - 8, y + ch - 8)):
             p.drawRect(QRectF(hx, hy, 8, 8))
 
     # ---- mouse (apenas no modo de edição) ------------------------------ #
@@ -419,17 +484,25 @@ class ModuleWindow(QWidget):
         if not self._edit or e.button() != Qt.LeftButton:
             return
         pos = e.position().toPoint()
-        self._drag_mode = hit_test(pos.x(), pos.y(), self.width(), self.height())
+        self._drag_mode = self._hit(pos.x(), pos.y())
         self._drag_origin = e.globalPosition().toPoint()
         self._drag_start = self._geom()
+        self._drag_chrome = self.chrome_rect()
         self._drag_scale = self.fixed_scale_px() if self.FIXED_SCALE else None
+
+    def _hit(self, px: float, py: float) -> str:
+        """Borda/canto do QUADRADO VERMELHO (o painel); clicar fora dele, na margem transparente, só move."""
+        x, y, cw, ch = self.chrome_rect()
+        m = 10
+        if not (x - m <= px <= x + cw + m and y - m <= py <= y + ch + m):
+            return "move"
+        return hit_test(int(px - x), int(py - y), int(cw), int(ch))
 
     def mouseMoveEvent(self, e) -> None:  # noqa: N802
         if not self._edit:
             return
         if self._drag_mode is None:
-            mode = hit_test(e.position().toPoint().x(), e.position().toPoint().y(),
-                            self.width(), self.height())
+            mode = self._hit(e.position().toPoint().x(), e.position().toPoint().y())
             if mode == "move":
                 self.setCursor(Qt.SizeAllCursor)
             else:
@@ -439,7 +512,7 @@ class ModuleWindow(QWidget):
         if self.FIXED_SCALE and self._drag_mode != "move" and self._drag_scale:
             self._scale_by_drag(d.x(), d.y())  # borda ou canto do quadrado vermelho = muda a escala (texto + janela)
             return
-        if self.PROPORTIONAL and self._drag_mode != "move":
+        if self._drag_mode != "move":  # todos: a escala muda mantendo a proporção do desenho (sem esticar a janela)
             self._resize_proportional(d.x(), d.y())
             return
         grid = None if (e.modifiers() & Qt.AltModifier) else GRID
@@ -447,40 +520,59 @@ class ModuleWindow(QWidget):
                                   (self.spec.min_w, self.spec.min_h), grid)
         self.setGeometry(x, y, w, h)
 
-    def _resize_proportional(self, dx: int, dy: int) -> None:
-        """Borda ou canto: a janela cresce/encolhe mantendo a proporção e o lado oposto fica parado; o conteúdo
-        acompanha (a moldura vermelha continua junto do conteúdo, sem esticar só para um lado)."""
-        x, y, w, h = self._drag_start
+    def _drag_factor(self, dx: int, dy: int) -> float:
+        """Quanto o quadrado vermelho cresceu: a borda puxada manda (borda esquerda/direita e cantos seguem a
+        largura; de cima/baixo, a altura)."""
+        _x, _y, cw, ch = getattr(self, "_drag_chrome", None) or (0, 0, self._drag_start[2], self._drag_start[3])
         mode = self._drag_mode
         if "l" in mode or "r" in mode:
-            f = (w + (dx if "r" in mode else -dx)) / max(w, 1)
+            f = (cw + (dx if "r" in mode else -dx)) / max(cw, 1)
         else:
-            f = (h + (dy if "b" in mode else -dy)) / max(h, 1)
-        f = max(f, 0.05)
-        f = max(f, self.spec.min_w / max(w, 1), self.spec.min_h / max(h, 1))
-        nw, nh = int(round(w * f)), int(round(h * f))
-        nx = x if "l" not in mode else x + w - nw
-        ny = y if "t" not in mode else y + h - nh
-        self.setGeometry(nx, ny, nw, nh)
+            f = (ch + (dy if "b" in mode else -dy)) / max(ch, 1)
+        return max(f, 0.05)
+
+    def _anchored(self, f: float, nw: float, nh: float, inner: tuple) -> tuple[int, int, int, int]:
+        """Nova geometria com o lado OPOSTO do quadrado vermelho parado no mesmo lugar da tela."""
+        x, y, _w, _h = self._drag_start
+        cx, cy, cw, ch = getattr(self, "_drag_chrome", None) or (0, 0, _w, _h)
+        ix, iy = inner  # onde o quadrado fica dentro da nova janela
+        mode = self._drag_mode
+        fx = x + cx + cw if "l" in mode else x + cx  # ponto da tela que não se mexe
+        fy = y + cy + ch if "t" in mode else y + cy
+        nx = fx - (ix + cw * f) if "l" in mode else fx - ix
+        ny = fy - (iy + ch * f) if "t" in mode else fy - iy
+        return int(round(nx)), int(round(ny)), int(round(nw)), int(round(nh))
+
+    def _resize_proportional(self, dx: int, dy: int) -> None:
+        """Borda ou canto: o módulo cresce/encolhe mantendo a proporção do DESENHO e o lado oposto fica parado. A
+        janela passa a ter exatamente o formato do desenho, então o quadrado vermelho fica colado no módulo."""
+        x, y, w, h = self._drag_start
+        f = self._drag_factor(dx, dy)
+        try:
+            dw, dh = self.design_size()
+            s0 = min(w / dw, h / dh)
+        except (TypeError, ValueError, ZeroDivisionError):
+            dw, dh, s0 = w, h, 1.0
+        f = max(f, self.spec.min_w / max(dw * s0, 1), self.spec.min_h / max(dh * s0, 1))
+        nw, nh = dw * s0 * f, dh * s0 * f
+        # dentro da janela nova (no formato do desenho) o quadrado começa onde o painel começa, já escalado
+        cx, cy, _cw, _ch = getattr(self, "_drag_chrome", None) or (0, 0, w, h)
+        ox, oy = (0.0, 0.0) if self.ANCHOR_TOPLEFT else ((w - dw * s0) / 2, (h - dh * s0) / 2)
+        inner = ((cx - ox) * f, (cy - oy) * f)
+        self.setGeometry(*self._anchored(f, nw, nh, inner))
         self.update()
 
     def _scale_by_drag(self, dx: int, dy: int) -> None:
         """Arrastar uma borda ou um canto muda a escala mantendo a proporção; o lado oposto fica parado.
         Borda direita/esquerda e cantos seguem a largura; borda de cima/baixo segue a altura."""
         x, y, w, h = self._drag_start
-        mode = self._drag_mode
-        if "l" in mode or "r" in mode:
-            f = (w + (dx if "r" in mode else -dx)) / max(w, 1)  # puxar para fora aumenta
-        else:
-            f = (h + (dy if "b" in mode else -dy)) / max(h, 1)
-        f = max(f, 0.05)
+        f = self._drag_factor(dx, dy)  # puxar para fora aumenta
         new = min(max(self._drag_scale * f, self.SCALE_PX_MIN), self.SCALE_PX_MAX)
         f = new / self._drag_scale
-        nw, nh = max(int(round(w * f)), self.spec.min_w), max(int(round(h * f)), self.spec.min_h)
-        nx = x if "l" not in mode else x + w - nw
-        ny = y if "t" not in mode else y + h - nh
+        nw, nh = max(w * f, self.spec.min_w), max(h * f, self.spec.min_h)
+        cx, cy, _cw, _ch = getattr(self, "_drag_chrome", None) or (0, 0, w, h)
         self.options["scale"] = new / self._ref_width
-        self.setGeometry(nx, ny, nw, nh)
+        self.setGeometry(*self._anchored(f, nw, nh, (cx * f, cy * f)))
         self.update()
 
     def mouseReleaseEvent(self, e) -> None:  # noqa: N802

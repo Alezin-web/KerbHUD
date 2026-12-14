@@ -7,6 +7,7 @@ pelo menu da bandeja (Tamanho do texto).
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field, replace
 from typing import Optional
@@ -26,9 +27,10 @@ from ..core.standings import (FOOTER_H, IR_DELTA_W, SR_W, WIDTHS, INFO_BADGE_R, 
 from ..core.i18n import tr
 from ..core.irating import format_ir
 from ..core.irdeltaanim import IrDeltaAnimator
-from ..core.weather import format_temp
-from ..core import carstats, laphistory, numfmt, rowstyle, standings_struct
-from . import icons, theme
+from ..core.weather import format_temp, get_temp_unit
+from ..core import baritems
+from ..core import carstats, laphistory, numfmt, rowstyle, standings_struct, tags
+from . import barpaint, icons, theme
 from .module_base import ModuleWindow, fit_font, make_font
 
 _ALIGN = {"left": Qt.AlignLeft | Qt.AlignVCenter, "right": Qt.AlignRight | Qt.AlignVCenter,
@@ -76,10 +78,12 @@ class StandingsModule(ModuleWindow):
         self._anim = SlotAnimator()
         self._irdelta = IrDeltaAnimator()  # rolagem + pulso do ganho/perda de iRating
         self._clock = time.monotonic  # injetável nos testes
+        self._tag_t0: dict = {}  # (piloto, etiqueta) -> quando apareceu (animação de entrada)
         self._prep: Optional[_Prep] = None
         self._prep_snap = None
         self._prep_key = None
         self._stats = carstats.CarStats()  # paradas, voltas no stint e tendência de posição
+        self._pit = tags.PitTimer()  # tempo parado nos boxes (etiqueta do cronômetro de pit)
         self._hist = laphistory.LapHistory()  # melhor volta recente e variação em N voltas
         self._gain = LapGainTracker()  # ganho/perda da última volta de cada carro
         self._nrg = NrgTracker()  # a coluna NRG existe se alguma categoria da sessão tem energia virtual
@@ -99,7 +103,8 @@ class StandingsModule(ModuleWindow):
         if self._prep is not None and self._prep_snap is snap and self._prep_key == key:
             return self._prep
         df, hf = opts.driver_factor, opts.header_factor
-        cols = fit_columns(opts, aw / df)  # colunas que cabem SEM encolher a fonte (em unidades já sem o tamanho dos pilotos)
+        gu = tags.gutter_units(opts.tags)  # faixa à direita do painel para as etiquetas
+        cols = fit_columns(opts, aw / df - gu)  # colunas que cabem SEM encolher a fonte (em unidades já sem o tamanho dos pilotos)
         if snap is None or not snap.connected:
             self._grid.reset()
             self._anim.reset()
@@ -107,10 +112,12 @@ class StandingsModule(ModuleWindow):
             self._gain.reset()
             self._hist.reset()
             self._stats.reset()
+            self._pit.reset()
             self._irdelta.reset()
             prep = _Prep(opts, cols, message="SEM DADOS")
         else:
-            view = build_standings(snap, opts, self._grid.update(snap), self.ctx.flag_resolver, self._gain.update(snap), self._hist.update(snap), self._stats.update(snap))
+            view = build_standings(snap, opts, self._grid.update(snap), self.ctx.flag_resolver, self._gain.update(snap), self._hist.update(snap), self._stats.update(snap),
+                                   self._pit.update(snap))
             if opts.ir_anim:
                 self._irdelta.update({r.car.idx: r.ir_delta for r in view.rows if r.ir_delta is not None}, self._clock())
             else:
@@ -129,9 +136,9 @@ class StandingsModule(ModuleWindow):
                 if th:  # treino/qualy: sem tempos até eu completar uma volta
                     drop |= TIME_COLUMNS
                 if drop:
-                    cols = fit_columns(replace(opts, columns=opts.columns - drop), aw / df)
+                    cols = fit_columns(replace(opts, columns=opts.columns - drop), aw / df - gu)
                 lines = select_lines_by_counts(view.groups, fit_rows(opts, ah), opts)  # linhas que cabem na altura
-                used_h = opts.top_h + len(lines) * opts.row_h + (FOOTER_H if opts.show_profile else 0.0) + PAD_BOTTOM
+                used_h = opts.top_h + len(lines) * opts.row_h + (FOOTER_H if opts.show_footer else 0.0) + PAD_BOTTOM
                 prep = _Prep(opts, cols, view, lines, columns_width(cols) * df, used_h, times_hidden=th)
         self._prep, self._prep_snap, self._prep_key = prep, snap, key
         return prep
@@ -182,7 +189,7 @@ class StandingsModule(ModuleWindow):
         prep = self._prepare(avail_w, avail_h)
         if prep.hidden and not self._edit:
             return 0.0, 0.0  # nada a mostrar: nem o painel aparece
-        return min(prep.used_w, max(avail_w, 1.0)), prep.used_h
+        return min(prep.used_w + tags.gutter_units(prep.opts.tags) * prep.opts.driver_factor, max(avail_w, 1.0)), prep.used_h
 
     def panel_segments(self, aw: float, ah: float):
         """Painel mais estreito nas classes sem NRG (a linha dessas classes termina antes da coluna NRG)."""
@@ -191,8 +198,8 @@ class StandingsModule(ModuleWindow):
             return None
         o, df = prep.opts, prep.opts.driver_factor
         widths = [x * df for x in nrg_line_widths(prep.lines, prep.cols, prep.used_w / df)]
-        if not widths or min(widths) >= prep.used_w - 0.5:
-            return None
+        if not widths or (min(widths) >= prep.used_w - 0.5 and not o.tags.show):
+            return None  # painel retangular (com as etiquetas ligadas o painel nunca cobre a faixa delas: segue abaixo)
         segs = [(0.0, o.top_h, prep.used_w)]  # barra de cima: largura toda (tem os títulos das colunas)
         for k, wd in enumerate(widths):
             y0, y1 = o.top_h + k * o.row_h, o.top_h + (k + 1) * o.row_h
@@ -237,6 +244,9 @@ class StandingsModule(ModuleWindow):
             an = self._anim.sample(keys[k][0], now)
             order.append((an.moving, k, line, an))
         widths = nrg_line_widths(lines, cols, w / df)  # classe sem NRG: a linha termina antes da coluna NRG
+        seen_tags = {(ln.car.idx, tg.kind) for ln in lines if hasattr(ln, "tags") for tg in ln.tags}
+        self._tag_t0 = {k: self._tag_t0.get(k, now) for k in seen_tags}  # etiqueta nova: começa a animação de entrada
+        tag_w = tags.gutter_units(opts.tags) - 6.0
         order.sort(key=lambda t: t[0])  # quem está se movendo é desenhado por último (fica por cima)
         for _moving, k, line, an in order:
             y = opts.top_h + (k + an.dy_rows) * opts.row_h
@@ -251,10 +261,13 @@ class StandingsModule(ModuleWindow):
                 self._separator(p, widths[k], 0.0)
             else:
                 self._row(p, widths[k], 0.0, line, cols, k, an)
+                if opts.tags.show and line.tags:
+                    self._row_tags(p, line, widths[k] + 6.0, 0.0, tag_w, now)  # logo depois do fim da linha (classes sem NRG: mais perto)
             p.restore()
-        self.is_animating = self._anim.active(now) or self._fade_t0 is not None or self._tcol < 1.0  # o fade também pede repintura
-        if opts.show_profile:
-            self._footer(p, w, opts.top_h + len(lines) * opts.row_h, view)
+        self.is_animating = (self._anim.active(now) or self._fade_t0 is not None or self._tcol < 1.0
+                             or any(k[1] in ("finish", "black", "pit_live") or now - t0 < 0.6 for k, t0 in self._tag_t0.items()))  # o fade também pede repintura
+        if opts.show_footer:
+            self._footer(p, w, opts.top_h + len(lines) * opts.row_h, view, opts)
 
     @staticmethod
     def _keys(lines: list) -> list[tuple]:
@@ -274,6 +287,10 @@ class StandingsModule(ModuleWindow):
         return out
 
     # ---- barra superior -------------------------------------------------- #
+    HEADER_STYLE = barpaint.BarStyle(value_px=INFO_FONT_PX, label_px=INFO_LABEL_PX, gap=24.0, icon_px=INFO_HELMET_PX,
+                                     x_color=theme.RED, x_px=12.0)
+    FOOTER_STYLE = barpaint.BarStyle(value_px=19.0, label_px=15.0, gap=18.0, icon_px=20.0, x_color=theme.RED)
+
     @staticmethod
     def _text(p: QPainter, x: float, text: str, px: int, color: str, bold: bool = True, draw: bool = True) -> float:
         """Desenha um texto na linha de cima da barra e devolve a posição logo depois dele."""
@@ -298,31 +315,12 @@ class StandingsModule(ModuleWindow):
         if style in ("name", "both") and bar.name and bar.time_text:  # nome da sessão (RACE, QUALIFY, PRACTICE) antes do tempo
             x0 = self._text(p, x0, bar.name, INFO_FONT_PX, theme.GRAY, draw=draw) + 10
         x = x0
-        if "time" in items:
-            x = self._text(p, x0, bar.time_text or bar.name, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
-        if bar.incidents_text and "incidents" in items:  # X tomados / limite: ícone colado ao número, número em branco
-            if draw:
-                icons.x_icon(p, x + 7, 13, 12, theme.RED)
-            x = self._text(p, x + 19, bar.incidents_text, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
-        if bar.lap_text and "lap" in items:  # "Lap" colado ao valor (volta atual / total ou estimado)
-            p.setFont(make_font(INFO_LABEL_PX))
-            lap_w = p.fontMetrics().horizontalAdvance("Lap")
-            self._text(p, x, "Lap", INFO_LABEL_PX, theme.GRAY, bold=False, draw=draw)
-            x = self._text(p, x + lap_w + 4, bar.lap_text, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
-        w = self.snapshot.weather if self.snapshot is not None else None
-        for key, label, value in (("sof", "SOF", bar.sof_text),
-                                  ("air", "Air", format_temp(w.air_c, "c") if w and w.air_c is not None else ""),
-                                  ("track", "Trk", format_temp(w.track_c, "c") if w and w.track_c is not None else "")):
-            if key in items and value:  # itens opcionais do cabeçalho: SOF, temperatura do ar e da pista
-                p.setFont(make_font(INFO_LABEL_PX))
-                lw = p.fontMetrics().horizontalAdvance(label)
-                self._text(p, x, label, INFO_LABEL_PX, theme.GRAY, bold=False, draw=draw)
-                x = self._text(p, x + lw + 4, value, INFO_FONT_PX, theme.WHITE, draw=draw) + 24
-        if "count" not in items:
-            return x
-        if draw:
-            icons.helmet(p, x, 2, INFO_HELMET_PX, theme.GRAY)  # pilotos na corrida
-        return self._text(p, x + INFO_HELMET_PX * 1.2 + 6, str(bar.cars_count), INFO_FONT_PX, theme.WHITE, draw=draw)
+        unit = get_temp_unit(self.options)
+        drawn = False
+        for it in baritems.bar_items(items, self.snapshot, bar, unit):  # na ordem escolhida (aba "Cabeçalho e rodapé")
+            x += barpaint.draw_item(p, x, 1.0, 24.0, it, self.HEADER_STYLE, 1.0, draw) + 24.0
+            drawn = True
+        return x - 24.0 if drawn else x
 
     def _top_bar(self, p: QPainter, w: float, view: StandingsView, cols: list[ColumnSpec], hf: float = 1.0,
                  df: float = 1.0, hide_nrg: bool = False) -> None:
@@ -352,6 +350,54 @@ class StandingsModule(ModuleWindow):
                 p.drawText(QRectF((c.x + shift) * df, TITLE_ROW_Y * hf, avail, TITLE_ROW_H * hf), _ALIGN[c.align], title)
                 if moved:
                     p.restore()
+
+    def _row_tags(self, p: QPainter, row, x0: float, y: float, avail: float, now: float) -> None:
+        """Etiquetas do piloto na faixa à direita do painel (fora das colunas), com animação de entrada."""
+        cy = y + ROW_H / 2
+        f = tags.TAG_SIZES.get(get_standings_options(self.options).tags.size, 1.0)
+        p.save()
+        p.translate(x0, cy)  # "Etiquetas: tamanho": cresce/encolhe a partir da ponta da linha, na vertical centrada
+        p.scale(f, f)
+        p.translate(0.0, -cy)
+        x, right = 0.0, avail / f
+        base = self.effective_opacity
+        for tag in row.tags:
+            age = now - self._tag_t0.get((row.car.idx, tag.kind), now)
+            dx, alpha = tags.enter_motion(age)
+            if tag.kind in ("finish", "black", "purple", "green"):
+                wd = 28.0 if tag.kind == "finish" else 24.0
+            else:
+                wd = min(right - x, 14.0 + 9.0 * len(tag.text))
+                if wd < 30.0:
+                    break
+            if x + wd > right + 0.5:
+                break
+            p.save()
+            p.setOpacity(base * alpha)
+            p.translate(dx, 0.0)
+            if tag.kind == "finish":
+                icons.checker_flag(p, x + 2.0, cy, 24.0, 16.0, wave=now * 7.0)  # ondula enquanto estiver na tela
+            elif tag.kind == "black":
+                p.setOpacity(base * alpha * (0.78 + 0.22 * math.sin(now * 5.0)))  # pulsa devagar
+                icons.black_flag(p, x + 3.0, cy)
+            elif tag.kind in ("purple", "green"):
+                sc = tags.pop_scale(age)  # salta ao aparecer
+                p.translate(x + 10.0, cy)
+                p.scale(sc, sc)
+                p.translate(-(x + 10.0), -cy)
+                if tag.kind == "purple":
+                    icons.stopwatch(p, x, cy, icons.PURPLE_BG, icons.PURPLE_FG)
+                else:
+                    icons.stopwatch(p, x, cy, "#14532d", "#86efac")
+            else:  # pit_live (verde, contando) / pit_last (cinza: "L6 32s")
+                live = tag.kind == "pit_live"
+                if live:
+                    p.setOpacity(base * alpha * (0.85 + 0.15 * math.sin(now * 6.0)))
+                icons.pill(p, QRectF(x, y + 5, wd, ROW_H - 10), theme.GREEN if live else "#3a3a44", tag.text,
+                           fg="#0b2a14" if live else "#d0d0d8", px=13, radius=4, fit=True)
+            p.restore()
+            x += wd + 4.0
+        p.restore()
 
     def _small_stat_cell(self, p: QPainter, key: str, row, c, y: float, rect, gray) -> None:
         """Paradas, voltas no stint, penalidades, integridade e tendência de posição (sem valor = "—" cinza)."""
@@ -658,12 +704,23 @@ class StandingsModule(ModuleWindow):
             p.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
 
     # ---- rodapé: meu perfil ------------------------------------------------ #
-    def _footer(self, p: QPainter, w: float, y: float, view: StandingsView) -> None:
+    def _footer(self, p: QPainter, w: float, y: float, view: StandingsView, opts=None) -> None:
         bg = QColor(theme.PANEL_ALT)
         bg.setAlphaF(0.9)
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
         p.drawRect(QRectF(0, y + 2, w, FOOTER_H - 2))
+        opts = opts or get_standings_options(self.options)
+        x = 12.0
+        if opts.show_profile:
+            x = self._profile_chips(p, y, view)
+        if opts.struct.footer_items:  # itens escolhidos: depois do perfil; o último encosta na direita
+            items = baritems.bar_items(opts.struct.footer_items, self.snapshot, view.bar, get_temp_unit(self.options))
+            barpaint.draw_bar(p, items, x + (6.0 if opts.show_profile else 0.0), w - 14.0, y + 2, FOOTER_H - 2,
+                              self.FOOTER_STYLE)
+
+    def _profile_chips(self, p: QPainter, y: float, view: StandingsView) -> float:
+        """Meu perfil (iRating, licença / DR, SR, selo). Devolve onde terminou."""
         x = 12.0
         for chip in view.chips:
             if chip.rank:  # LMU: chip colorido [DR | B2]; o "*" avisa que o valor é manual
@@ -698,3 +755,4 @@ class StandingsModule(ModuleWindow):
                 p.drawText(QRectF(x + 56, y + 2, 44, FOOTER_H - 2), Qt.AlignLeft | Qt.AlignVCenter, "est.")
                 x += 100
             x += 22
+        return x

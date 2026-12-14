@@ -926,7 +926,141 @@ def _h_race_times_wait_for_first_lap():
     return shown and times_hidden(snap, opts)
 
 
+def _t_tags_per_driver():
+    """No DEMO (corrida) aparecem a bandeira quadriculada, a preta, o cronômetro roxo e o tempo no pit."""
+    from kerbhud.core.tags import PitTimer
+    opts = get_standings_options({"tag_show": True})
+    timer = PitTimer()
+    kinds = set()
+    for t in range(0, 40):
+        snap = at("corrida", float(t))
+        snap.timestamp = float(t)
+        timer.update(snap)
+        for r in build_standings(snap, opts, pit=timer).rows:
+            kinds |= {tg.kind for tg in r.tags}
+    return {"finish", "black", "purple", "pit_live", "pit_last"} <= kinds
+
+
+def _t_relative_alert():
+    """Corrida do DEMO: a classe mais rápida chega por trás ("HYPER 0.9s · +1 LMP2") e as bandeiras do roteiro aparecem."""
+    from kerbhud.core import alerts
+    from kerbhud.core.relative import RelativeTracker, get_relative_options
+    tr = RelativeTracker()
+    opts = get_relative_options({"alert_show": True, "alert_s": 5})
+    cls = flag = False
+    for k, snap in enumerate(_walk("corrida", 0, 70, 0.5)):
+        v = tr.update(snap, opts, now=k * 0.5)
+        b = alerts.class_banner(v.behind, opts.extra.alert, snap.sim)
+        cls |= bool(b and "+1" in b.text)
+        flag |= alerts.flag_banner(snap.session.flags, opts.extra.alert) is not None
+    return cls and flag
+
+
+def _t_bar_items():
+    """Cabeçalho/rodapé: no DEMO todo item escolhível tem valor (óleo, TC, ABS, BB, umidade, hora da pista, grip...)."""
+    from kerbhud.core import baritems
+    from kerbhud.core.sessioninfo import build_session_bar
+    seen = set()
+    for stage in ("corrida", "treino"):
+        for t in range(0, 40, 2):
+            snap = at(stage, float(t))
+            seen |= {it.key for it in baritems.bar_items(baritems.ITEMS, snap, build_session_bar(snap))}
+    return seen == set(baritems.ITEMS)
+
+
+def _t_wind_monitor():
+    """Clima e Vento: no DEMO o vento gira em volta do carro (contra, a favor e lateral) e todos os itens têm valor."""
+    from kerbhud.core import windmon as W
+    o = W.get_wind_options({})
+    kinds, rows = set(), set()
+    for t in range(0, 60):
+        snap = at("corrida", float(t))
+        kinds.add(W.wind_kind(snap.weather.wind_rel_deg))
+        rows |= {r.key for r in W.item_rows(snap, o)}
+    o = W.get_wind_options({"w_sky": True})
+    rows = {r.key for t in range(0, 60) for r in W.item_rows(at("corrida", float(t)), o)}
+    return {"de frente", "de trás", "da direita", "da esquerda"} <= kinds and rows >= set(W.ITEMS) - {"wind"}
+
+
+def _t_obs_link():
+    """Link de OBS: funciona com qualquer simulador (inclusive o DEMO): todo módulo tem página e quadro."""
+    from kerbhud.core import obslink as OL
+    from kerbhud.core.layout import COMPANIONS, MODULES
+    mods = [m for m in MODULES if m not in COMPANIONS]
+    frames, interest = OL.FrameStore(), OL.Interest()
+    return all(OL.route(f"/m/{m}", frames, interest, 30, 8765, mods, {})[0] == 200 and
+               OL.route(f"/frame/{m}.png", frames, interest, 30, 8765, mods, {})[0] == 200 for m in mods)
+
+
+def _t_brakes():
+    """Freios: no DEMO os discos passam por frio/ideal/quente e as freadas viram registros (entrada → saída, G)."""
+    from kerbhud.core import brakes as B
+    tr, levels = B.BrakeTracker(), set()
+    o = B.get_brake_options({})
+    for k, snap in enumerate(_walk("corrida", 5, 40, 0.1)):
+        snap.timestamp = 1000.0 + k * 0.1
+        tr.update(snap)
+        levels |= {w.level for w in B.brake_view(snap, o).wheels}
+    return len(tr.history) >= 3 and {"warm", "ok", "hot"} <= levels
+
+
+def _t_powertrain():
+    """Motor + Híbrido: no DEMO a bateria entrega e recupera, e o aviso de água quente aparece."""
+    states, warn = set(), False
+    for snap in _walk("corrida", 0, 60, 0.25):
+        if snap.hybrid is not None:
+            states.add(snap.hybrid.state)
+        warn |= bool(snap.engine and snap.engine.warnings)
+    return {"deploy", "regen"} <= states and warn
+
+
+def _t_track_notes():
+    """Notas de pista: o DEMO tem notas de exemplo e, depois de uma volta, a nota da próxima curva aparece."""
+    from kerbhud.core import tracknotes as TN
+    from kerbhud.core.corners import detect_corners
+    from kerbhud.core.trackmap import TrackRecorder
+    rec, shape, seen = TrackRecorder(None), None, set()
+    for snap in _walk("corrida", 0, 150, 0.1):
+        shape = rec.update(snap) or shape
+        if shape is not None:
+            cs = detect_corners(shape.points)
+            me = snap.player()
+            if me is None:
+                continue
+            seen |= {u.number for u in TN.upcoming(me.lap_dist_pct, cs, TN.DEMO_NOTES, snap.session.track_length_m, 400)}
+    return shape is not None and len(seen) >= 2
+
+
+def _t_lap_book():
+    """Histórico de voltas: no DEMO as voltas completas entram na lista, com setores e combustível."""
+    from kerbhud.core import lapbook as LB
+    book = LB.LapBook()
+    for snap in _walk("corrida", 0, 200, 0.1):
+        book.update(snap)
+    return len(book.laps) >= 2 and any(r.fuel_l is not None for r in book.laps)
+
+
+def _t_pit_limiter():
+    """Limitador de pit: na etapa "box" o carro entra nos boxes com o limitador ligado e o limite conhecido."""
+    from kerbhud.core import pitlimiter as PL
+    o = PL.get_limiter_options({})
+    states = set()
+    for snap in _walk("box", 0, 120, 0.5):
+        v = PL.limiter_view(snap, o)
+        if v.in_pits and v.limiter_on:
+            states.add(v.state)
+    return bool(states - {"none"})
+
+
 CHECKS.update({
+    "limitador_de_pit": _t_pit_limiter,
+    "historico_de_voltas": _t_lap_book,
+    "notas_de_pista": _t_track_notes,
+    "motor_e_hibrido": _t_powertrain,
+    "freios_discos_e_desempenho_de_freada": _t_brakes,
+    "link_de_obs": _t_obs_link,
+    "clima_e_vento_bussola_e_itens": _t_wind_monitor,
+    "cabecalho_e_rodape_personalizaveis": _t_bar_items,
     "standings_colunas_modelo_paradas_stint_pedido_de_pit": _m3_new_columns,
     "standings_favoritos_destacados": _m3_favorites,
     "standings_cabecalho_com_temperaturas": _m3_header_temps,
@@ -937,6 +1071,8 @@ CHECKS.update({
     "standings_nrg_so_nas_classes_que_tem": _h_nrg_only_for_classes_with_it,
     "standings_corrida_tempos_so_depois_da_1a_volta": _h_race_times_wait_for_first_lap,
     "standings_tempos_aparecem_quando_alguem_fez_tempo": _h_times_visible_when_anyone_has_one,
+    "standings_etiquetas_por_piloto": _t_tags_per_driver,
+    "relative_aviso_de_bandeira_e_classe_mais_rapida": _t_relative_alert,
 })
 
 

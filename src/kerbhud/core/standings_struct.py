@@ -10,7 +10,7 @@ from .textfmt import is_race
 HEADER_ITEMS = ("time", "incidents", "lap", "count", "sof", "air", "track")
 HEADER_LABELS = {"time": "Tempo da sessão", "incidents": "Incidentes", "lap": "Volta", "count": "Quantidade de pilotos",
                  "sof": "SOF (força do grid)", "air": "Temperatura do ar", "track": "Temperatura da pista"}
-DEFAULT_HEADER = frozenset({"time", "incidents", "lap", "count"})
+DEFAULT_HEADER = ("time", "incidents", "lap", "count")  # na ordem de sempre
 SESSION_KINDS = ("practice", "qualify", "race")
 SESSION_LABELS = {"practice": "Colunas no treino", "qualify": "Colunas na qualificação", "race": "Colunas na corrida"}
 
@@ -20,11 +20,12 @@ class StructOpts:
     group_gap: bool = False  # espaço extra acima do cabeçalho de cada classe (a partir da segunda)
     favorites: tuple = ()  # nomes (parte do nome) ou #número de carro que ficam sempre visíveis e destacados
     fav_color: str = "pink"
-    header_items: frozenset = DEFAULT_HEADER
+    header_items: tuple = DEFAULT_HEADER  # itens da linha de cima, na ordem escolhida
     session_columns: bool = False  # colunas diferentes em treino / qualificação / corrida
     columns_practice: Optional[frozenset] = None
     columns_qualify: Optional[frozenset] = None
     columns_race: Optional[frozenset] = None
+    footer_items: tuple = ()  # itens do rodapé, na ordem (o último encosta na direita)
 
 
 def session_kind(session_type: Optional[str]) -> str:
@@ -61,11 +62,8 @@ def is_favorite(car: CarState, favs: tuple) -> bool:
 def get_struct(o: dict, column_keys, default_columns) -> StructOpts:
     from .rowstyle import PALETTE
     o = o if isinstance(o, dict) else {}
-    raw = o.get("header_items")
-    if isinstance(raw, dict):
-        items = frozenset(k for k in HEADER_ITEMS if (raw[k] if isinstance(raw.get(k), bool) else k in DEFAULT_HEADER))
-    else:
-        items = DEFAULT_HEADER
+    from .baritems import parse_items
+    items = parse_items(o.get("header_items"), DEFAULT_HEADER, HEADER_ITEMS)
 
     def cols(key):
         r = o.get(key)
@@ -76,7 +74,8 @@ def get_struct(o: dict, column_keys, default_columns) -> StructOpts:
     fav_color = o.get("fav_color")
     return StructOpts(o.get("group_gap") is True, parse_favorites(o.get("favorites")),
                       fav_color if fav_color in PALETTE else "pink", items, o.get("session_columns") is True,
-                      cols("columns_practice"), cols("columns_qualify"), cols("columns_race"))
+                      cols("columns_practice"), cols("columns_qualify"), cols("columns_race"),
+                      parse_items(o.get("footer_items"), ()))
 
 
 def effective_columns(base: frozenset, st: StructOpts, session_type: Optional[str]) -> frozenset:

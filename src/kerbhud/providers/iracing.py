@@ -31,6 +31,10 @@ from ..core.model import (
 )
 from ..core.slip import body_slip_deg
 from ..core.weather import iracing_weather
+from ..core.caraids import clean_time_of_day, humidity_pct, iracing_aids, iracing_grip
+from ..core.windmon import iracing_wind
+from ..core.brakes import iracing_brakes
+from ..core.powertrain import iracing_engine, iracing_hybrid
 from ..core.deadreckon import DeadReckoner
 from ..core.flags import country_code
 from ..core.laptiming import LapRaw, LapTimer
@@ -263,10 +267,12 @@ class IRacingProvider(Provider):
         sess_num = g("SessionNum", 0)
         session_type = None
         laps_total = None
+        rubber = None
         for s in sinfo.get("Sessions") or []:
             if as_int(s.get("SessionNum")) == sess_num:
                 session_type = s.get("SessionType")
                 laps_total = as_int(s.get("SessionLaps"))  # "unlimited" -> None
+                rubber = s.get("SessionTrackRubberState")  # borracha na pista (VERIFICAR no jogo)
         remain = g("SessionTimeRemain")
         remain_ok = remain is not None and 0 <= remain < 604800  # 604800 s = "sem limite"
         total = g("SessionTimeTotal")
@@ -291,6 +297,8 @@ class IRacingProvider(Provider):
             total_s=total if total_ok else None,
             incidents=int(inc) if inc is not None else None,
             incident_limit=inc_limit if (inc_limit and inc_limit > 0) else None,
+            time_of_day_s=clean_time_of_day(g("SessionTimeOfDay")),  # VERIFICAR no jogo
+            grip=iracing_grip(rubber),
         )
 
         player_idx = as_int(dinfo.get("DriverCarIdx"))
@@ -355,9 +363,22 @@ class IRacingProvider(Provider):
         # clima: AirTemp/TrackTempCrew em °C, Precipitation 0..1, TrackWetness 1..7, Skies 0..3 (VERIFICAR no jogo); sem previsão
         weather = iracing_weather(g("AirTemp"), g("TrackTempCrew", g("TrackTemp")), g("Precipitation"), g("TrackWetness"), g("Skies")) \
             if "AirTemp" in self._vars else None
+        if weather is not None:
+            weather.humidity_pct = humidity_pct(g("RelativeHumidity"))  # 0..1 (VERIFICAR no jogo)
+            # vento: WindVel (m/s), WindDir e YawNorth (rad, a partir do norte) — VERIFICAR o sentido no jogo
+            weather.wind_ms, weather.wind_rel_deg, weather.heading_deg = iracing_wind(g("WindVel"), g("WindDir"),
+                                                                                      g("YawNorth"))
+        # óleo e ajustes do carro: cada carro publica só os que tem (VERIFICAR no jogo)
+        aids = iracing_aids(g("OilTemp"), g("dcTractionControl"), g("dcABS"), g("dcBrakeBias"))
+        brakes = iracing_brakes(g("LFbrakeLinePress"), g("RFbrakeLinePress"), g("LRbrakeLinePress"),
+                                g("RRbrakeLinePress"))  # bar (o iRacing não publica a temperatura dos discos)
+        engine = iracing_engine(g("WaterTemp"), g("OilTemp"), g("OilPress"), g("FuelPress"), g("Voltage"),
+                                g("ManifoldPress"), g("EngineWarnings"))
+        hybrid = iracing_hybrid(g("EnergyERSBatteryPct"), g("PowerMGU_K"), g("EnergyMGU_KLapDeployPct"),
+                                g("dcMGUKDeployMode"), g("dcMGUKRegenGain"))  # só carros híbridos (GTP); VERIFICAR
         return Snapshot(
             sim=Sim.IRACING, connected=True, session=session, inputs=inputs, cars=cars, timing=timing,
-            player_idx=player_idx, profile=profile, capabilities=frozenset(caps), fuel=fuel, damage=damage, tires=tires, side_traffic=side, weather=weather,
+            player_idx=player_idx, profile=profile, capabilities=frozenset(caps), fuel=fuel, damage=damage, tires=tires, side_traffic=side, weather=weather, aids=aids, brakes=brakes, engine=engine, hybrid=hybrid,
             pit_request=(bool(g("PitSvFlags")) if "PitSvFlags" in self._vars else None),  # serviço de box planejado (VERIFICAR no jogo)
             in_garage=(bool(g("IsInGarage")) if g("IsInGarage") is not None else None),  # VERIFICAR no jogo
             driving=self._driving(g("IsOnTrack"), g("IsReplayPlaying")),

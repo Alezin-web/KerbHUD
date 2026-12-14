@@ -1,3 +1,26 @@
+## 0.21.0
+
+![What's new in 0.21](novidades-0.21.0.png)
+
+**New modules** (hidden at first: turn them on in the modules menu)
+* **Weather & Wind**: compass with the car seen from above and the arrow on the side the wind comes from ("headwind", "from front right"...), wind speed, track temperature in large type, rain, air, humidity, rubber, sky and the wetness bar (Dry → Flooded). Two looks (**Classic** vertical and **Bar** horizontal), compass with the arrow only or with cardinal points (iRacing), size from 40% to 200%, separate background and data opacity, wind in km/h, m/s or mph, and options to show it or not in the garage and in replays.
+* **Brakes**: temperature of each disc over the car seen from above (cold, ideal, hot, very hot; steel or carbon range, automatic by class), pressure at each wheel, brake bias, pedal with **ABS** and **LOCK**, and the **performance of each braking zone** (entry → exit speed, peak G, distance, time and how long ABS worked), with the session best in purple and the list of previous ones. iRacing does not publish disc temperatures: it shows pressure only.
+* **Engine + Hybrid**: water, oil, boost (or oil pressure), engine map and the game's warnings (water hot, oil pressure, overheating...). On hybrids: battery %, live **DEPLOY**/**REGEN**, power in kW, deploy left this lap, mode/regen, e-motor temperature and the battery graph for the last 30 to 120 s.
+* **Track notes**: write a note for each corner (Config → **Track notes...**), saved per track. As you approach, the module shows the corner (C5), the distance and the note, plus the following one and the general note. Corners follow the Track Map numbering.
+* **Lap history**: all your laps in the session with the gap to your best, sectors, fuel used and top speed; best lap in green (purple if it is the class best), pit laps marked, and on top the best, average, consistency and theoretical lap.
+* **Pit limiter**: shows up in the pits with your speed against the limit (green on target, red above), a bar up to the limit, the time in the pit lane and a flashing **"TURN ON THE LIMITER!"** if you enter without it. The limit comes from iRacing; on LMU pick it in the options (50, 60, 80 or 100 km/h).
+
+**OBS link (Browser Source)**
+* Config → **OBS link (Browser Source)...**: shows the overlay in OBS without screen capture. A link for the **whole overlay** (each module in its screen position) or for **a single module**, with a transparent background, sharp with Windows scaling, at 15 to 60 frames per second. Option **"show only in OBS"** (hides it from your screen). Works only on your own PC and only draws while OBS is watching.
+
+**Standings and Relative**
+* **Customizable header and footer** (new **Header and footer** tab): pick the items and their order — session, clock, SOF, incidents, lap, drivers, air and track temperature, humidity, oil, TC, ABS, brake bias, best and last lap, my iRating, local time, track time, leader lap, circuit and grip. The last item sticks to the right; what the simulator does not report disappears by itself.
+* **Per-driver tags in the Standings** (optional): animated checkered flag when finished, black flag, purple (session best) and green (personal best) stopwatch and pit time, next to each row, in 4 sizes.
+* **Flag and faster-class alert in the Relative** (optional): a strip on the Relative's edge (top, bottom or sides) with the flag (yellow, blue, red, debris with red stripes, Safety Car/FCY on LMU...) and the faster class coming from behind ("HYPER 0.9s · +1 LMP2"), with a colored border and the borders-joining animation.
+
+**Fixes**
+* **Edit-mode red square**: it now hugs the module (before it covered the whole window, bigger than the drawing). Dragging an edge or corner changes the scale keeping the drawing's proportions with the opposite side fixed; clicking the transparent margin only moves it.
+
 ## 0.20.4
 
 **Fixes**

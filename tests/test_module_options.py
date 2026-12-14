@@ -18,6 +18,10 @@ class TestModuleOptions(unittest.TestCase):
                 elif o.kind == "multi":
                     self.assertTrue(set(cur) <= {k for k, _l in o.choices}, f"{mid}.{o.key}")
                     self.assertIn(o.apply, ("column", "channel", "optdict"))
+                elif o.kind == "slots":  # itens ligados, na ordem (sem repetir e só itens conhecidos)
+                    self.assertIsInstance(cur, list, f"{mid}.{o.key}")
+                    self.assertEqual(len(cur), len(set(cur)))
+                    self.assertTrue(set(cur) <= {k for k, _l in o.choices}, f"{mid}.{o.key}")
                 elif o.kind == "order":
                     self.assertEqual(sorted(cur), sorted(k for k, _l in o.choices), f"{mid}.{o.key}")
                 else:

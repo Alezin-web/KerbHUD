@@ -1,14 +1,16 @@
 """Módulo RELATIVE: carros à frente e atrás na pista, no estilo dos overlays de transmissão."""
 from __future__ import annotations
 
+import math
 import time
 from contextlib import contextmanager
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
 
-from ..core import badges
-from ..core.animation import RowAnim, SlotAnimator
+from ..core import alerts, badges, baritems
+from ..core.i18n import tr
+from ..core.animation import RowAnim, SlotAnimator, ease_out_cubic
 from ..core.classes import class_style, license_color
 from ..core.incidents import IncidentCounter
 from ..core.irating import format_ir
@@ -17,9 +19,9 @@ from ..core.model import CarState
 from ..core.relative import (RATE_FULL, RelExtra, BLOCKS, COMPACT_W, format_driver_name, DESIGN_W, FOOTER_H, HEADER_H, NAME_FONT_PX, ROW_H, STATE_ALERT, STATE_DANGER, STATE_FAVORABLE,
                              RelativeEntry, RelativeTracker, RelativeView, get_relative_options)
 from ..core import numfmt, rowstyle
-from ..core.weather import format_temp
+from ..core.weather import get_temp_unit
 from ..core.relative import get_rel_extra
-from . import icons, theme
+from . import barpaint, icons, theme
 from .module_base import ModuleWindow, fit_font, make_font
 
 BADGE_SLOT = 28.0  # sem iRating (LMU): coluna do selo de contato, no lugar onde ficaria a bandeira
@@ -108,6 +110,16 @@ class RelativeModule(ModuleWindow):
         self._irdelta = IrDeltaAnimator()  # rolagem + pulso do ganho/perda de iRating
         self._incidents = IncidentCounter()
         self._clock = time.monotonic  # injetável nos testes
+        self._alert_sig = None  # opções do aviso na última pintura (mudou: mostra um exemplo)
+        self._alert_until = 0.0  # até quando o exemplo aparece
+        self._split = 0.0  # parte da faixa ocupada pela classe mais rápida (0 = só a bandeira, 1 = só a classe)
+        self._split_mode = "none"
+        self._vis = 0.0  # 0..1: aparição/saída animada da faixa do aviso
+        self._vis_t = None
+        self._pf = 0.0  # presença (0..1) da bandeira na faixa: sai devagar quando a bandeira some
+        self._pc = 0.0  # idem para o aviso da classe
+        self._lf = None  # última bandeira / último aviso de classe (desenhados enquanto saem)
+        self._lc = None
 
     def update_snapshot(self, snap) -> None:
         self._incidents.update(snap)  # conta a CADA snapshot (uma batida dura um instante)
@@ -150,10 +162,15 @@ class RelativeModule(ModuleWindow):
         """O painel se ajusta ao número de linhas (poucos carros = painel baixo); o texto não muda de tamanho."""
         o = get_relative_options(self.options)
         view = self._current_view()
-        rows = self._row_count(view) if o.adapt or view.me is None else o.ahead + 1 + o.behind
+        _l, top, _r, bottom = alerts.alert_reserve(o.extra.alert)
         with _row_height(o.extra.row_extra):
-            used = HEADER_H + rows * ROW_H + (FOOTER_H if o.show_footer else 0.0)
-        return avail_w, min(used, avail_h)
+            used = self._content_h(view, o)
+        return avail_w, min(used + top + bottom, avail_h)
+
+    def _content_h(self, view, o) -> float:
+        """Altura do módulo sem as faixas do aviso (cabeçalho + linhas + rodapé). Vale dentro de `_row_height`."""
+        rows = self._row_count(view) if o.adapt or view.me is None else o.ahead + 1 + o.behind
+        return HEADER_H + rows * ROW_H + (FOOTER_H if o.show_footer else 0.0)
 
     # ---- desenho -------------------------------------------------------- #
     _rs = rowstyle.RowStyle()
@@ -168,7 +185,20 @@ class RelativeModule(ModuleWindow):
         self._rs = rowstyle.get_row_style(self.options, "relative")
         self._ex = get_relative_options(self.options).extra
         with rowstyle.themed(self._rs, theme), _row_height(self._ex.row_extra):  # tema + altura da linha
-            self._paint(p, w, h)
+            left, top, right, bottom = alerts.alert_reserve(self._ex.alert)
+            if left or top or right or bottom:  # aviso na borda ligado: o módulo fica dentro da moldura e as faixas fora dele
+                view = self._current_view()
+                inner_h = min(self._content_h(view, get_relative_options(self.options)), h - top - bottom)
+                p.save()
+                clip = QPainterPath()  # o conteúdo não passa do arredondado do painel (cantos iguais ao fundo e à borda)
+                clip.addRoundedRect(QRectF(left, top, w - left - right, inner_h), self.CORNER, self.CORNER)
+                p.setClipPath(clip, Qt.IntersectClip)
+                p.translate(left, top)
+                self._paint(p, w - left - right, h - top - bottom)
+                p.restore()
+            else:
+                self._paint(p, w, h)
+            self._alert_overlay(p, w, h)
 
     def _paint(self, p: QPainter, w: float, h: float) -> None:
         opts = get_relative_options(self.options)
@@ -177,9 +207,7 @@ class RelativeModule(ModuleWindow):
         self._cmap = rowstyle.class_color_map(
             ((class_style(c.class_name, c.class_color, self.snapshot.sim if self.snapshot else None).color, c.position)
              for c in cars), self._rs)
-        self._top_bar(p, w, view)
-        if self._incidents.available and not view.bar.incidents_text:
-            self._events_bar(p, w)
+        self._top_bar(p, w, view, opts)
         # sem linhas em branco: só os carros que existem (a altura do painel acompanha, ver `layout_size`)
         slots: list = list(view.ahead) + ["me"] + list(view.behind)
         # tamanho fixo (adaptar desligado): o "eu" fica sempre na mesma linha; os lugares sem carro ficam em branco
@@ -223,11 +251,338 @@ class RelativeModule(ModuleWindow):
             p.setFont(make_font(13))
             p.drawText(QRectF(0, HEADER_H, w, ROW_H * 3), Qt.AlignCenter, view.message)
         if opts.show_footer:
-            self._footer(p, w, HEADER_H + n_rows * ROW_H, view, opts, self._temps_text(opts))
+            self._footer(p, w, HEADER_H + n_rows * ROW_H, view, opts)
+
+    # ---- aviso na borda: bandeira e classe mais rápida --------------------------- #
+    def _alert_state(self, view, opts, now: float):
+        """(opções do aviso, faixa da classe ou None, faixa da bandeira ou None) deste instante; no exemplo, as duas."""
+        ao = opts.extra.alert
+        if not ao.show:
+            self._alert_sig = None
+            return ao, None, None
+        if self._alert_sig is not None and ao != self._alert_sig:
+            self._alert_until = now + alerts.PREVIEW_S  # mudou uma opção: mostra um exemplo
+        self._alert_sig = ao
+        snap = self.snapshot
+        cls = alerts.class_banner(view.behind, ao, snap.sim if snap else None)
+        flag = alerts.flag_banner(snap.session.flags if snap else [], ao, snap.sim if snap else None)
+        if cls is None and flag is None and now < self._alert_until:
+            sample = {b.kind: b for b in alerts.sample_banners(ao)}
+            cls, flag = sample.get("class"), sample.get("flag")
+        return ao, cls, flag
+
+    @staticmethod
+    def _strip_side(ao, cls, flag):
+        """Lado da faixa colada no painel (None = nenhuma): a da classe só vale fora do centro."""
+        if flag is not None or (cls is not None and ao.side != "center"):
+            return alerts.flag_side(ao) if flag is not None else ao.side
+        return None
+
+    def panel_rect(self, aw: float, ah: float):
+        """O painel cobre só o módulo; a faixa do aviso fica na margem transparente ao redor dele (e entra alguns pontos no
+        painel, para esconder o canto arredondado e emendar com a borda)."""
+        o = get_relative_options(self.options)
+        left, top, right, bottom = alerts.alert_reserve(o.extra.alert)
+        if not (left or top or right or bottom):
+            return None
+        view = self._current_view()
+        with _row_height(o.extra.row_extra):
+            content = self._content_h(view, o)
+        x, y, wd, ht = left, top, aw - left - right, min(content, ah - top - bottom)
+        ao, cls, flag = self._alert_state(view, o, self._clock())
+        side, e = self._strip_side(ao, cls, flag), alerts.STRIP_EXT
+        if side == "top":
+            y, ht = y - e, ht + e
+        elif side == "bottom":
+            ht += e
+        elif side == "left":
+            x, wd = x - e, wd + e
+        elif side == "right":
+            wd += e
+        return x, y, wd, ht
+
+    def _alert_overlay(self, p: QPainter, w: float, h: float) -> None:
+        opts = get_relative_options(self.options)
+        now = self._clock()
+        view = self._current_view()
+        ao, cls, flag = self._alert_state(view, opts, now)
+        self.fast_anim = False
+        if not ao.show:
+            self._vis, self._vis_t, self._split_mode = 0.0, None, "none"
+            self._pf = self._pc = 0.0
+            self._lf = self._lc = None
+            return
+        strip_cls = cls if ao.side != "center" else None
+        active = cls is not None or flag is not None
+        dt = 0.0 if self._vis_t is None else min(max(now - self._vis_t, 0.0), 0.04)  # engasgo não pula a animação
+        self._vis_t = now
+        k = 1.0 - math.exp(-dt * 9.0)
+        # entrada em tempo fixo (com um leve "pulinho" no fim) e saída mais rápida e suave
+        self._vis = min(1.0, self._vis + dt / alerts.ENTER_S) if active else max(0.0, self._vis - dt / alerts.EXIT_S)
+        if active:  # troca entre avisos suave; na saída total os avisos ficam congelados até a faixa terminar de sair
+            self._pf += ((1.0 if flag is not None else 0.0) - self._pf) * k
+            self._pc += ((1.0 if strip_cls is not None else 0.0) - self._pc) * k
+        if flag is not None:
+            self._lf = flag
+        if strip_cls is not None:
+            self._lc = strip_cls
+        if not active and self._vis < 0.02:
+            self._vis, self._split_mode, self._pf, self._pc, self._lf, self._lc = 0.0, "none", 0.0, 0.0, None, None
+            return
+        flag_d = flag or (self._lf if self._pf > 0.03 else None)  # (quem está saindo continua sendo desenhado)
+        cls_d = strip_cls or (self._lc if self._pc > 0.03 else None)
+        if flag_d is None and cls_d is None and cls is None:
+            self._vis, self._split_mode = 0.0, "none"  # nada para desenhar: a próxima entrada recomeça do zero
+            return
+        settling = (abs(self._vis - (1.0 if active else 0.0)) > 0.003 or abs(self._pf - (1.0 if flag else 0.0)) > 0.003
+                    or abs(self._pc - (1.0 if strip_cls else 0.0)) > 0.003)
+        if settling or (cls and cls.blink) or (flag and (flag.stripes or flag.checker)) or now < self._alert_until \
+                or cls is not None:
+            self.is_animating = True
+        self.fast_anim = settling  # entrada/saída pedem repintura a ~60 Hz
+        v = min(max(self._vis, 0.0), 1.0)
+        b = min(1.0, v / alerts.BORDER_PART)  # 1ª etapa: a borda sobe pelas laterais
+        s = min(1.0, max(0.0, (v - alerts.BORDER_PART) / (1.0 - alerts.BORDER_PART)))  # 2ª: a faixa chega
+        e = alerts.ease_out_back(s) if active else ease_out_cubic(s)
+        ec = alerts.ease_out_back(v) if active else ease_out_cubic(v)  # (pílula do centro: sem etapas)
+        left, top, right, bottom = alerts.alert_reserve(ao)
+        iw, ih = w - left - right, min(self._content_h(view, opts), h - top - bottom)
+        side = self._strip_side(ao, cls_d, flag_d)
+        base = self.effective_opacity
+        p.setOpacity(base * min(1.0, v * 8.0))
+        thick = 4.0 if ao.size == "large" else 3.0
+        px = 18 if ao.size == "large" else 14
+        p.setFont(make_font(px, True))
+        ftxt = tr(flag_d.text) if flag_d is not None else ""
+        ctxt = cls_d.text if cls_d is not None else ""
+        fw = float(p.fontMetrics().horizontalAdvance(ftxt)) + 30.0 if flag_d else 0.0
+        cw = float(p.fontMetrics().horizontalAdvance(ctxt)) + 30.0 if cls_d else 0.0
+        sp = self._split_step(strip_cls is not None, flag is not None, cw, fw, dt)
+        alpha = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(now * 2 * math.pi * 1.8)) if (cls and cls.blink) else 1.0
+        length = iw if side in ("top", "bottom") else ih
+        brush = self._edge_brush(side, cls_d, flag_d, cls_d or cls, (left, top, iw, ih), length, sp, alpha)
+        p.save()
+        if b < 1.0:  # a borda "cresce" a partir do lado oposto à faixa, subindo pelas duas laterais
+            ext, bb = 8.0, b * b * (3.0 - 2.0 * b)  # suave nas duas pontas: dá para ver a borda começando
+            if side in (None, "top"):
+                hh = bb * (ih + 2 * ext)
+                p.setClipRect(QRectF(left - ext, top + ih + ext - hh, iw + 2 * ext, hh), Qt.IntersectClip)
+            elif side == "bottom":
+                p.setClipRect(QRectF(left - ext, top - ext, iw + 2 * ext, bb * (ih + 2 * ext)), Qt.IntersectClip)
+            elif side == "left":
+                ww = bb * (iw + 2 * ext)
+                p.setClipRect(QRectF(left + iw + ext - ww, top - ext, ww, ih + 2 * ext), Qt.IntersectClip)
+            else:
+                p.setClipRect(QRectF(left - ext, top - ext, bb * (iw + 2 * ext), ih + 2 * ext), Qt.IntersectClip)
+        self._frame(p, left, top, iw, ih, thick, brush, side, self.CORNER)
+        p.restore()
+        if side is not None:
+            self._strip(p, w, (left, top, right, bottom), iw, ih, side, cls_d, flag_d, ao, sp, e, base,
+                        (self._pf, self._pc), ftxt, ctxt, px)
+        if cls is not None and ao.side == "center":
+            p.setOpacity(base * min(1.0, ec))
+            self._center_pill(p, w, top, ih, cls, flag, ao)
+        p.setOpacity(base)
+
+    @staticmethod
+    def _edge_brush(side, strip_cls, flag, cls, rect: tuple, length: float, sp: float, alpha: float):
+        """Pincel da borda: com a faixa dividida, metade na cor da bandeira e metade na da classe (o mesmo degradê da faixa)."""
+        left, top, iw, ih = rect
+
+        def col(hex_color: str) -> QColor:
+            c = QColor(hex_color)
+            c.setAlphaF(alpha if (cls is not None and hex_color == cls.color) else 1.0)
+            return c
+        if strip_cls is not None and flag is not None:
+            xb = length * (1.0 - sp)
+            bz = min(30.0, length * 0.12)
+            if side in ("top", "bottom"):
+                grad = QLinearGradient(QPointF(left, top), QPointF(left + iw, top))
+            elif side == "left":
+                grad = QLinearGradient(QPointF(left, top + ih), QPointF(left, top))  # u cresce de baixo para cima
+            else:
+                grad = QLinearGradient(QPointF(left, top), QPointF(left, top + ih))
+            grad.setColorAt(0.0, col(flag.color))
+            grad.setColorAt(max(0.0, min(1.0, (xb - bz) / length)), col(flag.color))
+            grad.setColorAt(max(0.0, min(1.0, (xb + bz) / length)), col(strip_cls.color))
+            grad.setColorAt(1.0, col(strip_cls.color))
+            return QBrush(grad)
+        one = flag if (flag is not None and strip_cls is None and side is not None) else (cls if cls is not None else flag)
+        if flag is not None and cls is None:
+            one = flag
+        return QBrush(col(one.color))
+
+    @staticmethod
+    def _frame(p: QPainter, x: float, y: float, w: float, h: float, thick: float, brush, side, corner: float) -> None:
+        """Borda do painel: um anel entre dois retângulos arredondados (o de fora tem o raio do painel, então os cantos
+        acompanham o fundo). No lado da faixa os cantos são retos: a borda sobe reta até encostar nela."""
+        rr = corner + thick + 1.0
+        outer, inner = QPainterPath(), QPainterPath()
+        outer.addRoundedRect(QRectF(x, y, w, h), corner, corner)
+        inner.addRoundedRect(QRectF(x + thick, y + thick, w - 2 * thick, h - 2 * thick), max(corner - thick, 0.0), max(corner - thick, 0.0))
+        ring = outer.subtracted(inner)
+        p.save()
+        if side == "top":
+            p.setClipRect(QRectF(x, y + rr, w, h - rr), Qt.IntersectClip)
+        elif side == "bottom":
+            p.setClipRect(QRectF(x, y, w, h - rr), Qt.IntersectClip)
+        elif side == "left":
+            p.setClipRect(QRectF(x + rr, y, w - rr, h), Qt.IntersectClip)
+        elif side == "right":
+            p.setClipRect(QRectF(x, y, w - rr, h), Qt.IntersectClip)
+        p.setPen(Qt.NoPen)
+        p.setBrush(brush)
+        p.drawPath(ring)
+        p.restore()
+        if side is None:
+            return
+        p.setPen(Qt.NoPen)
+        p.setBrush(brush)
+        if side in ("top", "bottom"):
+            yy = y if side == "top" else y + h - rr
+            p.drawRect(QRectF(x, yy, thick, rr))
+            p.drawRect(QRectF(x + w - thick, yy, thick, rr))
+        else:
+            xx = x if side == "left" else x + w - rr
+            p.drawRect(QRectF(xx, y, rr, thick))
+            p.drawRect(QRectF(xx, y + h - thick, rr, thick))
+
+    def _split_step(self, class_on: bool, flag_on: bool, cw: float, fw: float, dt: float) -> float:
+        """Divisão da faixa (fração ocupada pela classe, do lado direito), sempre suavizada: a classe entra empurrando a
+        bandeira e, quando um dos avisos sai, o outro ocupa o lugar aos poucos."""
+        if class_on and flag_on:
+            goal = min(max(cw / max(cw + fw, 1.0), 0.3), 0.62)
+        elif class_on:
+            goal = 1.0
+        elif flag_on:
+            goal = 0.0
+        else:
+            goal = self._split  # nada ativo (só saindo): mantém
+        if self._split_mode == "none":  # a faixa acabou de aparecer: já nasce na divisão certa
+            self._split, self._split_mode = goal, "on"
+        self._split += (goal - self._split) * (1.0 - math.exp(-dt * 7.0))
+        return self._split
+
+    def _strip(self, p: QPainter, w: float, res: tuple, iw: float, ih: float, side: str, cls, flag, ao, sp: float, e_vis: float,
+               op: float, pres: tuple, ftxt: str, ctxt: str, px: int) -> None:
+        """Faixa colada na borda do painel, no lado escolhido. Bandeira e classe dividem a faixa (bandeira de um lado, classe
+        do outro) com um degradê entre elas. Desenhada num sistema de coordenadas local girado conforme o lado."""
+        left, top, right, bottom = res
+        t = alerts.STRIP_T.get(ao.size, alerts.STRIP_T["normal"])
+        tn = t - 1.0
+        e = 4.0 if ao.size == "large" else 3.0  # quanto a faixa cobre da borda do painel (a emenda)
+        length = iw if side in ("top", "bottom") else ih
+        p.save()
+        if side == "top":
+            p.translate(left, 1.0)
+            body_off = 0.0
+        elif side == "bottom":
+            p.translate(left, top + ih - e)
+            body_off = e
+        elif side == "left":
+            p.translate(1.0, top + ih)
+            p.rotate(-90.0)
+            body_off = 0.0
+        else:
+            p.translate(w - 1.0, top)
+            p.rotate(90.0)
+            body_off = 0.0
+        p.setFont(make_font(px, True))
+        # aparição: a faixa "desdobra" a partir da borda do painel (a espessura cresce de 0 a 1) junto com o fade
+        # as pontas da borda chegam dos dois cantos, se encontram no meio e a faixa engrossa
+        sv = min(1.0, max(0.0, (self._vis - alerts.BORDER_PART) / (1.0 - alerts.BORDER_PART)))
+        join = ease_out_cubic(min(1.0, sv / 0.6))
+        grow = 0.3 + 0.7 * alerts.ease_out_back(max(0.0, (sv - 0.35) / 0.65))
+        pivot = tn if body_off == 0.0 else body_off
+        p.translate(0.0, pivot)
+        p.scale(1.0, max(grow, 0.05))
+        p.translate(0.0, -pivot)
+        if join < 1.0:
+            arms = QPainterPath()
+            half = length * join / 2.0
+            arms.addRect(QRectF(0.0, -40.0, half, 2 * (tn + e) + 80.0))
+            arms.addRect(QRectF(length - half, -40.0, half, 2 * (tn + e) + 80.0))
+            p.setClipPath(arms, Qt.IntersectClip)
+        full = QRectF(0, 0, length, tn + e)
+        body = QRectF(0, body_off, length, tn)
+        if cls and flag:
+            xb = length * (1.0 - sp)
+            bz = min(30.0, length * 0.12)  # meia largura do degradê
+            grad = QLinearGradient(QPointF(0, 0), QPointF(length, 0))
+            grad.setColorAt(0.0, QColor(flag.color))
+            grad.setColorAt(max(0.0, min(1.0, (xb - bz) / length)), QColor(flag.color))
+            grad.setColorAt(max(0.0, min(1.0, (xb + bz) / length)), QColor(cls.color))
+            grad.setColorAt(1.0, QColor(cls.color))
+            brush = QBrush(grad)
+            f_rect = QRectF(0, body_off, max(xb - bz / 2, 1.0), tn)
+            c_rect = QRectF(xb + bz / 2, body_off, max(length - xb - bz / 2, 1.0), tn)
+        else:
+            one = flag if flag else cls
+            brush = QBrush(QColor(one.color))
+            f_rect = c_rect = body
+        p.setPen(Qt.NoPen)
+        p.setBrush(brush)
+        p.drawRoundedRect(full, 8, 8)
+        inner = QRectF(0, tn / 2, length, tn / 2 + e) if body_off == 0.0 else QRectF(0, 0, length, e + tn / 2)
+        p.drawRect(inner)  # o lado que entra no painel é reto
+        v = min(1.0, max(0.0, (self._vis - alerts.BORDER_PART) / (1.0 - alerts.BORDER_PART)))
+        if 0.0 < v < 1.0 and (cls or flag) and join >= 1.0:  # brilho que varre a faixa uma vez ao aparecer
+            sx = length * (1.45 * v - 0.3)
+            shine = QLinearGradient(QPointF(sx - 40.0, 0), QPointF(sx + 40.0, 0))
+            shine.setColorAt(0.0, QColor(255, 255, 255, 0))
+            shine.setColorAt(0.5, QColor(255, 255, 255, 120))
+            shine.setColorAt(1.0, QColor(255, 255, 255, 0))
+            p.save()
+            p.setClipRect(full)
+            p.setBrush(QBrush(shine))
+            p.drawRect(QRectF(sx - 40.0, body_off, 80.0, tn))
+            p.restore()
+            p.setBrush(brush)
+        if flag is not None and (flag.stripes or flag.checker):  # listras de advertência / xadrez nas pontas
+            n, sw = 6, tn
+            ends = (f_rect.left() + 8.0,) if (cls and flag) else (8.0, length - 8.0 - n * sw / 2)
+            for end in ends:
+                for i in range(n):
+                    if flag.checker:
+                        for r in range(2):
+                            p.setBrush(QColor("#111111" if (i + r) % 2 == 0 else "#f2f2f2"))
+                            p.drawRect(QRectF(end + i * sw / 2, body_off + r * sw / 2, sw / 2, sw / 2))
+                    elif i % 2 == 0:
+                        p.setBrush(QColor(alerts.DEBRIS_STRIPE) if flag.flag_key == "debris" else QColor(0, 0, 0, 150))
+                        p.drawRect(QRectF(end + i * sw / 2, body_off + 1.0, sw / 2, sw - 2.0))
+        for banner, text, rect, pr in ((flag, ftxt, f_rect, pres[0]), (cls, ctxt, c_rect, pres[1])):
+            if banner is None:
+                continue
+            txt_in = min(1.0, max(0.0, (v - 0.6) / 0.3))  # o texto aparece depois que a faixa abriu
+            p.setOpacity(op * (pr if (cls and flag) else 1.0) * txt_in)  # o aviso que entra/sai some e aparece no texto
+            tr_rect = QRectF(rect.left() + 6.0, rect.top(), max(rect.width() - 12.0, 1.0), rect.height())
+            if banner.stripes or banner.checker:  # o texto fica entre as listras
+                span = max(tr_rect.width() - 2 * (6 * tn / 2 + 12.0), 20.0) if not (cls and flag) else tr_rect.width()
+                off = (tr_rect.width() - span) / 2 if not (cls and flag) else 0.0
+                tr_rect = QRectF(tr_rect.left() + off + (6 * tn / 2 + 4.0 if (cls and flag) else 0.0), tr_rect.top(),
+                                 span - (6 * tn / 2 + 4.0 if (cls and flag) else 0.0), tr_rect.height())
+            p.setPen(QColor(banner.fg))
+            p.setFont(fit_font(p, text, px, tr_rect.width(), True))
+            p.drawText(tr_rect, Qt.AlignCenter, text)
+        p.restore()
+
+    @staticmethod
+    def _center_pill(p: QPainter, w: float, top: float, ih: float, cls, flag, ao) -> None:
+        """Aviso da classe no centro: pílula flutuando sobre as linhas (a bandeira, se houver, fica em cima)."""
+        t = alerts.STRIP_T.get(ao.size, alerts.STRIP_T["normal"])
+        p.setFont(make_font(18 if ao.size == "large" else 14, True))
+        bw = float(p.fontMetrics().horizontalAdvance(cls.text)) + 44.0
+        rect = QRectF((w - bw) / 2, top + ih / 2 - (t - 8.0) / 2, bw, t - 8.0)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(cls.color))
+        p.drawRoundedRect(rect, 5, 5)
+        p.setPen(QColor(cls.fg))
+        p.drawText(rect, Qt.AlignCenter, cls.text)
 
     # ---- barras ---------------------------------------------------------- #
-    def _events_bar(self, p: QPainter, w: float) -> None:
-        """LMU não publica incidentes: mostra as batidas e saídas de pista contadas pela telemetria (derivadas)."""
+    def _events_bar(self, p: QPainter, w: float) -> float:
+        """LMU não publica incidentes: mostra as batidas e saídas de pista contadas pela telemetria (derivadas).
+        Devolve onde o desenho começa (à esquerda), para os outros itens não encostarem."""
         inc = self._incidents
         x = w - 10
         for label, n in (("FORA", inc.offs), ("BAT", inc.hits)):
@@ -240,71 +595,36 @@ class RelativeModule(ModuleWindow):
             pw = 14 + 9 * len(label)
             icons.pill(p, QRectF(x - pw, 7, pw, 22), "#2a2a31", label, fg=theme.GRAY, px=13, radius=3)
             x -= pw + 16
+        return x
 
-    @staticmethod
-    def _top_bar(p: QPainter, w: float, view: RelativeView) -> None:
-        bar = view.bar
-        if bar.sof_text:  # força do grid
-            icons.pill(p, QRectF(8, 7, 46, 22), "#2a2a31", "SOF", fg=theme.GRAY, px=13, radius=3)
-            p.setPen(QColor(theme.WHITE))
-            p.setFont(make_font(20, True))
-            p.drawText(QRectF(60, 2, 90, 32), Qt.AlignLeft | Qt.AlignVCenter, bar.sof_text)
-        if bar.incidents_text:  # X tomados / limite: número em branco e ícone colado a ele
-            p.setPen(QColor(theme.WHITE))
-            p.setFont(make_font(20, True))
-            tw = p.fontMetrics().horizontalAdvance(bar.incidents_text)
-            p.drawText(QRectF(w - 10 - tw - 2, 2, tw + 4, 32), Qt.AlignRight | Qt.AlignVCenter, bar.incidents_text)
-            icons.x_icon(p, w - 10 - tw - 10, 18, 10, theme.GRAY)
+    HEADER_STYLE = barpaint.BarStyle(value_px=20.0, label_px=13.0, label_pill=True, gap=22.0)
+    FOOTER_STYLE = barpaint.BarStyle(value_px=18.0, label_px=16.0, label_pill=False, gap=16.0)
 
-    def _temps_text(self, opts) -> str:
-        """"Trk 33°C  Air 24°C" conforme a opção; vazio sem dado do clima."""
-        mode = get_rel_extra(self.options).temps
-        wx = self.snapshot.weather if self.snapshot is not None else None
-        if mode == "off" or wx is None:
-            return ""
-        parts = []
-        if mode in ("track", "both") and wx.track_c is not None:
-            parts.append("Trk " + format_temp(wx.track_c, "c"))
-        if mode in ("air", "both") and wx.air_c is not None:
-            parts.append("Air " + format_temp(wx.air_c, "c"))
-        return "   ".join(parts)
+    def _items(self, keys) -> list:
+        unit = get_temp_unit(self.options)
+        return baritems.bar_items(keys, self.snapshot, self._current_view().bar, unit)
 
-    @staticmethod
-    def _footer(p: QPainter, w: float, y: float, view: RelativeView, opts, temps: str = "") -> None:
-        bar = view.bar
+    def _top_bar(self, p: QPainter, w: float, view: RelativeView, opts) -> None:
+        """Cabeçalho: itens escolhidos na ordem (o último encosta na direita). No LMU, "Incidentes" mostra as batidas e
+        saídas de pista contadas pela telemetria (o jogo não publica incidentes)."""
+        keys = list(opts.extra.header_items)
+        x1 = w - 10
+        if "incidents" in keys and not view.bar.incidents_text and self._incidents.available:
+            x1 = self._events_bar(p, w) - 8
+            keys.remove("incidents")
+        barpaint.draw_bar(p, self._items(keys), 10.0, x1, 2.0, 32.0, self.HEADER_STYLE)
+
+    def _footer(self, p: QPainter, w: float, y: float, view: RelativeView, opts) -> None:
         bg = QColor(theme.PANEL_ALT)
         bg.setAlphaF(0.9)
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
-        p.drawRect(QRectF(0, y + 2, w, FOOTER_H - 2))
-        # "RACE" e o tempo da corrida logo ao lado, sem vão
-        p.setPen(QColor(theme.WHITE))
-        p.setFont(make_font(18, True))
-        name_w = p.fontMetrics().horizontalAdvance(bar.name)
-        p.drawText(QRectF(10, y + 2, name_w + 2, FOOTER_H - 2), Qt.AlignLeft | Qt.AlignVCenter, bar.name)
-        p.setPen(QColor(theme.GRAY))
-        p.setFont(make_font(17, semibold=True))
-        if opts.show_race_time:
-            p.drawText(QRectF(10 + name_w + 7, y + 2, 220, FOOTER_H - 2), Qt.AlignLeft | Qt.AlignVCenter, bar.time_text)
-        if temps:  # temperatura da pista/ar entre o tempo de corrida e a volta (só se couber)
-            p.setFont(make_font(17, semibold=True))
-            tw = float(p.fontMetrics().horizontalAdvance(temps))
-            x0 = float( 10 + name_w + 7 + (p.fontMetrics().horizontalAdvance(bar.time_text) + 18 if opts.show_race_time else 12))
-            lap_w_all = (float(p.fontMetrics().horizontalAdvance(bar.lap_text)) + 50) if (bar.lap_text and opts.show_lap) else 0
-            if x0 + tw <= w - 8 - lap_w_all:
-                p.setPen(QColor(theme.WHITE))
-                p.drawText(QRectF(x0, y + 2, tw + 4, FOOTER_H - 2), Qt.AlignLeft | Qt.AlignVCenter, temps)
-        if bar.lap_text and opts.show_lap:  # "Lap" colado ao valor, ambos encostados na direita
-            p.setFont(make_font(18, True))
-            val_w = p.fontMetrics().horizontalAdvance(bar.lap_text)
-            p.setPen(QColor(theme.WHITE))
-            p.drawText(QRectF(w - 8 - val_w - 2, y + 2, val_w + 4, FOOTER_H - 2), Qt.AlignRight | Qt.AlignVCenter,
-                       bar.lap_text)
-            p.setFont(make_font(16))
-            lap_w = p.fontMetrics().horizontalAdvance("Lap")
-            p.setPen(QColor(theme.GRAY))
-            p.drawText(QRectF(w - 8 - val_w - 5 - lap_w - 2, y + 2, lap_w + 4, FOOTER_H - 2),
-                       Qt.AlignRight | Qt.AlignVCenter, "Lap")
+        p.save()  # os cantos de baixo do rodapé seguem o arredondado do painel (e da borda)
+        p.setClipRect(QRectF(0, y + 2, w, FOOTER_H), Qt.IntersectClip)
+        r = RelativeModule.CORNER
+        p.drawRoundedRect(QRectF(0, y + 2 - r, w, FOOTER_H - 2 + r), r, r)
+        p.restore()
+        barpaint.draw_bar(p, self._items(opts.extra.footer_items), 10.0, w - 8, y + 2, FOOTER_H - 2, self.FOOTER_STYLE)
 
     # ---- linhas ---------------------------------------------------------- #
     def _common_cells(self, p: QPainter, y: float, car: CarState, view: RelativeView, bold: bool,

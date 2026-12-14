@@ -291,6 +291,8 @@ class MainWindow(QMainWindow):
 
         cfg = bar.addMenu(tr("Config"))
         cfg.addAction(tr("Configurações..."), t._open_settings)
+        cfg.addAction(tr("Link de OBS (Browser Source)..."), t.open_obs)
+        cfg.addAction(tr("Notas de pista..."), t.open_notes)
         units = cfg.addMenu(tr("Unidades"))
         self._unit_group = QActionGroup(units)
         self._unit_actions: dict[str, QAction] = {}

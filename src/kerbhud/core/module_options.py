@@ -19,8 +19,17 @@ from .damage import get_damage_view_mode
 from .weather import get_temp_unit
 from . import laphistory as LH
 from . import standings_struct as SS
+from . import baritems as BI
+from . import windmon as WM
+from . import brakes as BK
+from . import powertrain as PT
+from . import tracknotes as TNo
+from . import lapbook as LBo
+from . import pitlimiter as PLo
 from . import numfmt as NF
 from . import rowstyle as RS
+from .alerts import START_CHOICES
+from .tags import PIT_CHOICES, TAG_SIZES
 from .stint import LAST_CHOICES as STINT_LAST, get_last_laps
 from .indicators import KEYS, LABELS, _opt_num, enabled_keys, get_mode, max_rows
 from .tireview import PRESSURE_UNITS, get_pressure_unit, get_tire_view_mode
@@ -28,11 +37,14 @@ from .viewmodel import (CHANNEL_LABELS, CHANNELS, HISTORY_CHOICES, TRACE_CHOICES
                         get_trace_s)
 
 
+BAR_CHOICES = tuple((k, BI.LABELS[k]) for k in BI.ITEMS)  # itens do cabeçalho/rodapé (Standings e Relative)
+
+
 @dataclass(frozen=True)
 class Opt:
     key: str
     label: str
-    kind: str  # "bool" | "choice" | "file" (caminho de arquivo) | "multi" | "order" (lista que a pessoa reordena; choices = ((item, rótulo), ...)) | "int" (número digitado; choices = (mínimo, máximo)) | "font"
+    kind: str  # "slots" (itens que a pessoa liga/desliga E reordena; valor = lista dos ligados, na ordem) | "bool" | "choice" | "file" (caminho de arquivo) | "multi" | "order" (lista que a pessoa reordena; choices = ((item, rótulo), ...)) | "int" (número digitado; choices = (mínimo, máximo)) | "font"
     get: Callable[[dict], Any]  # (options do módulo) -> valor atual (bool / valor da escolha / conjunto de itens ligados)
     choices: tuple = ()  # kind="choice": ((valor, rótulo), ...)  |  kind="multi": ((item, rótulo), ...)
     apply: str = "option"  # "option" | "column" | "channel"
@@ -99,6 +111,18 @@ SPECS: dict[str, tuple[Opt, ...]] = {
             lambda o: get_standings_options(o).times_after_lap_race),
         Opt("compact", "Visual compacto (colunas mais estreitas, o Standings fica menos largo)", "bool",
             lambda o: get_standings_options(o).compact),
+        Opt("tag_show", "Etiquetas ao lado das linhas (FIN, bandeira preta, cronômetro, tempo no pit)", "bool",
+            lambda o: get_standings_options(o).tags.show),
+        Opt("tag_size", "Etiquetas: tamanho", "choice", lambda o: get_standings_options(o).tags.size,
+            tuple((s, s) for s in TAG_SIZES)),
+        Opt("tag_finish", "Etiquetas: bandeira quadriculada (terminou a corrida)", "bool",
+            lambda o: get_standings_options(o).tags.finish),
+        Opt("tag_black", "Etiquetas: bandeira preta (desqualificado)", "bool", lambda o: get_standings_options(o).tags.black),
+        Opt("tag_purple", "Etiquetas: cronômetro roxo (melhor volta da sessão)", "bool",
+            lambda o: get_standings_options(o).tags.purple),
+        Opt("tag_green", "Etiquetas: cronômetro verde (bateu a própria melhor volta)", "bool",
+            lambda o: get_standings_options(o).tags.green),
+        Opt("tag_pit", "Etiquetas: tempo nos boxes", "choice", lambda o: get_standings_options(o).tags.pit, PIT_CHOICES),
         Opt("font", "Fonte", "font", lambda o: get_standings_options(o).font),
         Opt("animations", "Animações de ultrapassagem", "bool", lambda o: get_standings_options(o).animations),
         Opt("hide_until_timed", "Treino/Qualy: esconder até alguém fazer um tempo", "bool",
@@ -145,8 +169,6 @@ SPECS: dict[str, tuple[Opt, ...]] = {
         Opt("ir_anim", "Animar o ganho/perda de iRating (número e pulso)", "bool", lambda o: get_relative_options(o).ir_anim),
         Opt("ir_style", "iRating: visual do ganho/perda", "choice", lambda o: get_relative_options(o).ir_style,
             (("arrows", "Setas (▲/▼ e o valor)"), ("tinted", "Pílula colorida (+36 / -50, verde ou vermelha)"))),
-        Opt("show_race_time", "Mostrar o tempo de corrida", "bool", lambda o: get_relative_options(o).show_race_time),
-        Opt("show_lap", "Mostrar a volta (Lap)", "bool", lambda o: get_relative_options(o).show_lap),
         Opt("show_sr", "Mostrar o SR (iRacing: licença; LMU: Safety Rank)", "bool", lambda o: get_relative_options(o).show_sr),
         Opt("show_dr", "Mostrar o DR (Driver Rank, LMU)", "bool", lambda o: get_relative_options(o).show_dr),
     ),
@@ -279,6 +301,59 @@ SPECS: dict[str, tuple[Opt, ...]] = {
     "forecast": (
         Opt("temp_unit", "Temperatura em", "choice", lambda o: get_temp_unit(o), (("c", "°C"), ("f", "°F"))),
     ),
+    "pitlimiter": (
+        Opt("limit_kph", "Limite dos boxes", "choice", lambda o: PLo.get_limiter_options(o).limit_kph,
+            ((0, "O que o jogo informar (iRacing)"),) + tuple((n, f"{n} km/h") for n in PLo.LIMIT_CHOICES if n),
+            cast=int),
+        Opt("only_in_pits", "Aparecer só nos boxes (ou com o limitador ligado)", "bool",
+            lambda o: PLo.get_limiter_options(o).only_in_pits),
+    ),
+    "laps": (
+        Opt("rows", "Voltas listadas", "choice", lambda o: LBo.get_book_options(o).rows,
+            tuple((n, f"{n}") for n in LBo.ROW_CHOICES), cast=int),
+        Opt("show_stats", "Mostrar melhor, média, consistência e teórica", "bool",
+            lambda o: LBo.get_book_options(o).show_stats),
+        *(Opt(f"c_{c}", LBo.COLUMN_LABELS[c], "bool", lambda o, c=c: c in LBo.get_book_options(o).columns) for c in LBo.COLUMNS),
+    ),
+    "notes": (
+        Opt("lookahead_m", "Mostrar a nota a partir de (metros antes da curva)", "choice",
+            lambda o: TNo.get_notes_options(o).lookahead_m, tuple((n, f"{n} m") for n in TNo.LOOKAHEAD_CHOICES), cast=int),
+        Opt("text_size", "Tamanho do texto", "choice", lambda o: TNo.get_notes_options(o).text_size,
+            (("S", "Pequeno"), ("M", "Médio"), ("L", "Grande"))),
+        Opt("only_with_notes", "Pular as curvas sem nota", "bool", lambda o: TNo.get_notes_options(o).only_with_notes),
+        Opt("show_next", "Mostrar também a curva seguinte", "bool", lambda o: TNo.get_notes_options(o).show_next),
+        Opt("show_general", "Mostrar a nota geral do circuito", "bool", lambda o: TNo.get_notes_options(o).show_general),
+    ),
+    "engine": (
+        Opt("temp_unit", "Temperatura em", "choice", lambda o: PT.get_power_options(o).temp_unit, (("c", "°C"), ("f", "°F"))),
+        Opt("graph_s", "Gráfico da bateria: últimos", "choice", lambda o: PT.get_power_options(o).graph_s,
+            tuple((n, f"{n} s") for n in PT.GRAPH_CHOICES), cast=int),
+        *(Opt(f"p_{k}", PT.ITEM_LABELS[k], "bool", lambda o, k=k: k in PT.get_power_options(o).items) for k in PT.ITEMS),
+    ),
+    "brakes": (
+        Opt("material", "Disco de freio (faixa de temperatura ideal)", "choice", lambda o: BK.get_brake_options(o).material,
+            (("auto", "Automático (pela classe do carro)"), ("steel", "Aço (GT): 350–650 °C"),
+             ("carbon", "Carbono (protótipo): 450–900 °C"))),
+        Opt("temp_unit", "Temperatura em", "choice", lambda o: BK.get_brake_options(o).temp_unit, (("c", "°C"), ("f", "°F"))),
+        Opt("history_n", "Freadas anteriores listadas", "choice", lambda o: BK.get_brake_options(o).history_n,
+            tuple((n, f"{n}") for n in (2, 3, 4, 6, 8)), cast=int),
+        *(Opt(f"b_{k}", BK.ITEM_LABELS[k], "bool", lambda o, k=k: k in BK.get_brake_options(o).items) for k in BK.ITEMS),
+    ),
+    "wind": (
+        Opt("design", "Visual", "choice", lambda o: WM.get_wind_options(o).design,
+            (("classic", "Clássico (vertical)"), ("bar", "Barra (horizontal)"))),
+        Opt("compass", "Bússola", "choice", lambda o: WM.get_wind_options(o).compass,
+            (("arrow", "Só a seta"), ("cardinal", "Com pontos cardeais (só iRacing)"))),
+        Opt("size_pct", "Tamanho (%)", "int", lambda o: WM.get_wind_options(o).size_pct, WM.SIZE_RANGE),
+        Opt("bg_pct", "Opacidade do fundo (%)", "int", lambda o: WM.get_wind_options(o).bg_pct, WM.BG_RANGE),
+        Opt("data_pct", "Opacidade dos dados (%)", "int", lambda o: WM.get_wind_options(o).data_pct, WM.DATA_RANGE),
+        Opt("wind_unit", "Vento em", "choice", lambda o: WM.get_wind_options(o).wind_unit,
+            (("kmh", "km/h"), ("ms", "m/s"), ("mph", "mph"))),
+        Opt("temp_unit", "Temperatura em", "choice", lambda o: get_temp_unit(o), (("c", "°C"), ("f", "°F"))),
+        Opt("show_garage", "Mostrar na garagem", "bool", lambda o: WM.get_wind_options(o).show_garage),
+        Opt("show_replay", "Mostrar no replay", "bool", lambda o: WM.get_wind_options(o).show_replay),
+        *(Opt(f"w_{k}", WM.ITEM_LABELS[k], "bool", lambda o, k=k: k in WM.get_wind_options(o).items) for k in WM.ITEMS),
+    ),
     "damage": (
         Opt("view", "Visual", "choice", lambda o: get_damage_view_mode(o),
             (("figure", "Figura (carro visto de cima)"), ("text", "Texto (Aero / Body / Susp / Tyre)"))),
@@ -390,6 +465,17 @@ def relative_opts() -> tuple[Opt, ...]:
             lambda o: ex(o).class_warning),
         Opt("class_warn_s", "Aviso de classe mais rápida a menos de", "choice", lambda o: ex(o).class_warn_s,
             tuple((v, f"{v:.0f} s") for v in CLASS_WARN_CHOICES), cast=float),
+        Opt("alert_show", "Aviso na borda: bandeira e carro de classe mais rápida chegando", "bool",
+            lambda o: ex(o).alert.show),
+        Opt("alert_s", "Aviso de classe mais rápida: avisar a partir de", "choice", lambda o: ex(o).alert.start_s,
+            tuple((v, f"{v:.0f} segundos") for v in START_CHOICES), cast=float),
+        Opt("alert_side", "Aviso: lado (a bandeira vai para o lado oposto)", "choice", lambda o: ex(o).alert.side,
+            (("top", "Em cima"), ("bottom", "Embaixo"), ("left", "A esquerda"), ("right", "A direita"), ("center", "No centro"))),
+        Opt("alert_style", "Estilo do aviso de classe mais rápida", "choice", lambda o: ex(o).alert.style,
+            (("blink", "Piscando"), ("distance", "Cores por distância, sem piscar"))),
+        Opt("alert_size", "Tamanho do aviso", "choice", lambda o: ex(o).alert.size,
+            (("normal", "Normal"), ("large", "Grande"))),
+        Opt("alert_flags", "Aviso: mostrar também as bandeiras (do lado oposto)", "bool", lambda o: ex(o).alert.flags),
         Opt("lapdiff_plus_color", "Cor do +1L (carro uma volta à frente)", "choice", lambda o: ex(o).lapdiff_plus_color,
             pal_auto, group="cores"),
         Opt("lapdiff_minus_color", "Cor do -1L (carro uma volta atrás)", "choice", lambda o: ex(o).lapdiff_minus_color,
@@ -398,9 +484,10 @@ def relative_opts() -> tuple[Opt, ...]:
             lambda o: ex(o).show_absent),
         Opt("row_extra", "Altura extra de cada linha (o texto não muda de tamanho)", "int", lambda o: ex(o).row_extra,
             ROW_EXTRA_RANGE, cast=int),
-        Opt("temps", "Temperatura no rodapé", "choice", lambda o: ex(o).temps,
-            (("off", "Desligada"), ("track", "Da pista"), ("air", "Do ar"), ("both", "Da pista e do ar"))),
         Opt("block_order", "Ordem das colunas", "order", lambda o: list(ex(o).block_order), BLOCK_LABELS),
+        Opt("header_items", "Cabeçalho (barra de cima)", "slots", lambda o: list(ex(o).header_items), BAR_CHOICES,
+            group="barras"),
+        Opt("footer_items", "Rodapé", "slots", lambda o: list(ex(o).footer_items), BAR_CHOICES, group="barras"),
     )
 
 
@@ -419,8 +506,9 @@ def struct_opts() -> tuple[Opt, ...]:
         Opt("group_gap", "Linha em branco entre as classes", "bool", lambda o: st(o).group_gap, group="estrutura"),
         Opt("session_columns", "Usar colunas diferentes no treino, na qualificação e na corrida (conjuntos na aba Colunas)",
             "bool", lambda o: st(o).session_columns, group="estrutura"),
-        Opt("header_items", "Itens do cabeçalho", "multi", lambda o: set(st(o).header_items),
-            tuple((k, SS.HEADER_LABELS[k]) for k in SS.HEADER_ITEMS), apply="optdict"),
+        Opt("header_items", "Cabeçalho (barra de cima)", "slots", lambda o: list(st(o).header_items), BAR_CHOICES,
+            group="barras"),
+        Opt("footer_items", "Rodapé", "slots", lambda o: list(st(o).footer_items), BAR_CHOICES, group="barras"),
     ]
     for kind in SS.SESSION_KINDS:
         key = f"columns_{kind}"

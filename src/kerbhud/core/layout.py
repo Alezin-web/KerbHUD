@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Optional
 
 #: módulos criados depois de muitos layouts já salvos: nesses layouts começam escondidos (a pessoa liga no menu)
-NEW_HIDDEN = ("weather", "forecast", "stint", "slipwheels")
+NEW_HIDDEN = ("weather", "forecast", "stint", "slipwheels", "wind", "brakes", "engine", "notes", "laps", "pitlimiter")
 SCHEMA_VERSION = 6  # 2/3: Standings/Relative legíveis; 4: escala de texto fixa (Standings/Inputs); 5/6: variação de iRating no Standings (`migrate_layout`)
 GRID = 8  # px do snap
 
@@ -54,6 +54,12 @@ MODULES: dict[str, ModuleSpec] = {m.id: m for m in (
     ModuleSpec("saver", "ECONOMIA DE COMBUSTÍVEL", 340, 200, 230, 140),
     ModuleSpec("weather", "CLIMA", 360, 92, 240, 62),
     ModuleSpec("forecast", "PREVISÃO DO TEMPO", 360, 110, 240, 73),
+    ModuleSpec("wind", "CLIMA E VENTO", 220, 400, 80, 30),
+    ModuleSpec("brakes", "FREIOS", 320, 420, 160, 110),
+    ModuleSpec("engine", "MOTOR + HÍBRIDO", 320, 370, 160, 60),
+    ModuleSpec("notes", "NOTAS DE PISTA", 420, 200, 200, 60),
+    ModuleSpec("laps", "HISTÓRICO DE VOLTAS", 596, 268, 220, 60),
+    ModuleSpec("pitlimiter", "LIMITADOR DE PIT", 300, 150, 150, 75),
     ModuleSpec("stint", "STINT", 340, 240, 226, 160),
     ModuleSpec("slipwheels", "SLIP ANGLE", 300, 124, 200, 83),
     ModuleSpec("digflag", "DIGFLAG", 240, 240, 110, 110),
@@ -75,6 +81,21 @@ def design_size(module_id: str, options: dict) -> tuple[float, float]:
     if module_id == "stint":
         from .stint import stint_design_size
         return stint_design_size(options)
+    if module_id == "laps":
+        from .lapbook import lapbook_design_size
+        return lapbook_design_size(options)
+    if module_id == "notes":
+        from .tracknotes import notes_design_size
+        return notes_design_size(options)
+    if module_id == "engine":
+        from .powertrain import powertrain_design_size
+        return powertrain_design_size(options)
+    if module_id == "brakes":
+        from .brakes import brakes_design_size
+        return brakes_design_size(options)
+    if module_id == "wind":
+        from .windmon import windmon_design_size
+        return windmon_design_size(options)
     if module_id in ("weather", "forecast"):
         from .weather import FORECAST_DESIGN, WEATHER_DESIGN
         return FORECAST_DESIGN if module_id == "forecast" else WEATHER_DESIGN
@@ -95,7 +116,7 @@ def design_size(module_id: str, options: dict) -> tuple[float, float]:
 
 
 #: módulos cuja janela acompanha a mudança do tamanho de projeto quando uma opção (colunas, visual) é trocada
-REFIT_MODULES = ("standings", "damage", "tires", "status", "stint", "relative")
+REFIT_MODULES = ("standings", "damage", "tires", "status", "stint", "relative", "wind", "brakes", "engine", "notes", "laps")
 #: escala mínima (pixels por unidade de desenho) ao trocar para um visual que precisa de letras grandes
 REFIT_MIN_SCALE = {("damage", "text"): 0.8}
 
@@ -112,15 +133,40 @@ def refit_size(module_id: str, old_options: dict, new_options: dict, w: float, h
         return None
     odw, odh = design_size(module_id, old_options)
     ndw, ndh = design_size(module_id, new_options)
-    if (odw, odh) == (ndw, ndh):
+    fo, fn = _size_factor(module_id, old_options), _size_factor(module_id, new_options)
+    if (odw, odh, fo) == (ndw, ndh, fn):
         return None
     if module_id in FIXED_SCALE_MODULES:
         return (max(w + (ndw - odw) * fixed_scale_px, 1.0), h) if ndw != odw else None
-    s = min(w / odw, h / odh)
+    s = min(w / odw, h / odh) / fo  # escala "de base" (sem o Tamanho %); o novo tamanho aplica o Tamanho % novo
     mode = new_options.get("view") if isinstance(new_options, dict) else None
     s = max(s, REFIT_MIN_SCALE.get((module_id, mode), 0.0))
     spec = MODULES[module_id]
-    return max(ndw * s, float(spec.min_w)), max(ndh * s, float(spec.min_h))
+    return max(ndw * s * fn, float(spec.min_w)), max(ndh * s * fn, float(spec.min_h))
+
+
+def _size_factor(module_id: str, options: dict) -> float:
+    """Opção "Tamanho (%)" (Clima e Vento): a janela cresce/encolhe junto, com o mesmo desenho."""
+    if module_id == "wind":
+        from .windmon import size_factor
+        return size_factor(options)
+    return 1.0
+
+
+def refit_offset(module_id: str, old_options: dict, new_options: dict, w: float, h: float) -> tuple[float, float]:
+    """Deslocamento (px) da janela para o painel não sair do lugar quando o espaço reservado à esquerda/em cima muda
+    (faixas do aviso do Relative: ficam fora do painel, na margem transparente da janela)."""
+    if module_id != "relative":
+        return 0.0, 0.0
+    from .alerts import alert_reserve
+    from .relative import get_relative_options
+    ol, ot, _r, _b = alert_reserve(get_relative_options(old_options).extra.alert)
+    nl, nt, _r2, _b2 = alert_reserve(get_relative_options(new_options).extra.alert)
+    if (ol, ot) == (nl, nt):
+        return 0.0, 0.0
+    odw, odh = design_size(module_id, old_options)
+    s = min(w / odw, h / odh)
+    return -(nl - ol) * s, -(nt - ot) * s
 
 
 HUG_MODULES = ("status",)  # a moldura abraça o desenho (janelas salvas com outra proporção são ajustadas ao abrir)
@@ -453,6 +499,12 @@ _R_CORRIDA = {
     "saver": (0.1375, 0.6677, 0.1240, 0.1296),
     "weather": (0.3865, 0.3409, 0.1250, 0.0574),
     "forecast": (0.3865, 0.4000, 0.1250, 0.0676),
+    "wind": (0.6400, 0.1100, 0.1146, 0.3500),
+    "brakes": (0.7600, 0.1100, 0.1667, 0.3900),
+    "engine": (0.7600, 0.5100, 0.1667, 0.3400),
+    "notes": (0.3900, 0.0600, 0.2188, 0.1500),
+    "laps": (0.3900, 0.2200, 0.3104, 0.2500),
+    "pitlimiter": (0.4300, 0.4800, 0.1563, 0.1389),
     "stint": (0.5200, 0.0279, 0.1177, 0.1481),
     "slipwheels": (0.6500, 0.0279, 0.1042, 0.0768),
     "trackmap": (0.2635, 0.6677, 0.0875, 0.1296),
@@ -480,6 +532,12 @@ _R_AMPLO = {
     "rivals": (0.52, 0.80, 0.195, 0.165), "pit": (0.545, 0.24, 0.12, 0.18), "saver": (0.67, 0.24, 0.11, 0.18),
     "weather": (0.36, 0.30, 0.18, 0.07),
     "forecast": (0.36, 0.38, 0.18, 0.08),
+    "wind": (0.86, 0.10, 0.1146, 0.35),
+    "brakes": (0.70, 0.10, 0.1667, 0.39),
+    "engine": (0.70, 0.50, 0.1667, 0.34),
+    "notes": (0.39, 0.06, 0.2188, 0.15),
+    "laps": (0.39, 0.22, 0.3104, 0.25),
+    "pitlimiter": (0.43, 0.48, 0.1563, 0.1389),
     "stint": (0.36, 0.46, 0.12, 0.15),
     "slipwheels": (0.24, 0.46, 0.10, 0.08),
 }
@@ -535,6 +593,10 @@ def slug(name: str) -> str:
     return s
 
 
+#: layout que os zips de TESTE trazem (fica ativo na 1ª abertura); não vai nos zips oficiais
+TEST_LAYOUT_FILE = Path(__file__).resolve().parents[3] / "config" / "layout-de-teste.json"
+
+
 class LayoutStore:
     def __init__(self, directory: Path):
         self.dir = Path(directory)
@@ -555,6 +617,38 @@ class LayoutStore:
         """Restaura os 4 layouts padrão (sobrescreve só os que têm o nome dos presets)."""
         for make in PRESETS:
             self.save(make())
+        if TEST_LAYOUT_FILE.exists():
+            self.install_test_layout(TEST_LAYOUT_FILE, force=True)
+
+    def install_test_layout(self, path: Path, force: bool = False) -> Optional[str]:
+        """BUILDS DE TESTE: o layout que vem junto (`config/layout-de-teste.json`) vira o ativo. Só instala de novo
+        quando o arquivo que veio no zip MUDA (ou com `force`); as mudanças que a pessoa fizer nele ficam. Os zips
+        oficiais não trazem esse arquivo. Devolve o nome instalado (ou None)."""
+        import hashlib
+        p = Path(path)
+        try:
+            raw = p.read_bytes()
+        except OSError:
+            return None
+        stamp = self.dir / ".layout-de-teste.sha1"
+        digest = hashlib.sha1(raw).hexdigest()
+        try:
+            if not force and stamp.read_text(encoding="utf-8").strip() == digest:
+                return None
+        except OSError:
+            pass
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict) or not isinstance(data.get("modules"), dict):
+                return None
+            lay = Layout.from_dict(data)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return None
+        migrate_layout(lay)
+        self.save(lay)
+        self.set_active(lay.name)
+        stamp.write_text(digest, encoding="utf-8")
+        return lay.name
 
     def list_names(self) -> list[str]:
         names = []

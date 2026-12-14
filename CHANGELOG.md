@@ -1,3 +1,26 @@
+## 0.21.0
+
+![Novidades da 0.21](novidades-0.21.0.png)
+
+**Módulos novos** (começam escondidos: ligue pelo menu de módulos)
+* **Clima e Vento**: bússola com o carro visto de cima e a seta do lado de onde o vento vem ("de frente", "da frente à direita"...), velocidade do vento, temperatura da pista em destaque, chuva, ar, umidade, borracha, céu e a barra de pista molhada (Seca → Encharcada). Dois visuais (**Clássico** vertical e **Barra** horizontal), bússola só com a seta ou com os pontos cardeais (iRacing), tamanho de 40% a 200%, opacidade do fundo e dos dados separadas, vento em km/h, m/s ou mph, e opções para mostrar ou não na garagem e no replay.
+* **Freios**: temperatura de cada disco sobre o carro visto de cima (frio, ideal, quente, muito quente; faixa de aço ou carbono, automática pela classe), pressão em cada roda, Brake Bias, pedal com **ABS** e **LOCK**, e o **desempenho de cada freada** (velocidade de entrada → saída, G máximo, distância, tempo e quanto o ABS atuou), com a melhor da sessão em roxo e a lista das anteriores. O iRacing não publica a temperatura dos discos: lá aparece só a pressão.
+* **Motor + Híbrido**: água, óleo, turbo (ou pressão do óleo), mapa do motor e avisos do jogo (água quente, pressão do óleo, superaquecimento...). Nos híbridos: bateria em %, **DEPLOY**/**REGEN** na hora, potência em kW, deploy restante na volta, modo/regen, temperatura do motor elétrico e o gráfico da bateria dos últimos 30 a 120 s.
+* **Notas de pista**: escreva uma nota para cada curva (Config → **Notas de pista...**), salva por circuito. Quando você se aproxima, o módulo mostra a curva (C5), a distância e a nota; também a seguinte e a nota geral. As curvas seguem a numeração do Track Map.
+* **Histórico de voltas**: todas as suas voltas da sessão com diferença para a sua melhor, setores, combustível gasto e velocidade máxima; melhor volta em verde (roxa se for a da classe), voltas de box marcadas, e em cima a melhor, a média, a consistência e a volta teórica.
+* **Limitador de pit**: aparece nos boxes com a velocidade contra o limite (verde no ponto, vermelha acima), a barra até o limite, o tempo no pit lane e **"LIGUE O LIMITADOR!"** piscando se você entrar sem ele. O limite vem do iRacing; no LMU, escolha nas opções (50, 60, 80 ou 100 km/h).
+
+**Link de OBS (Browser Source)**
+* Config → **Link de OBS (Browser Source)...**: mostra o overlay no OBS sem capturar a tela. Link do **overlay inteiro** (cada módulo na posição da tela) ou de **um módulo só**, com fundo transparente, nítido com a escala do Windows, de 15 a 60 quadros por segundo. Opção **"aparece só no OBS"** (some da sua tela). Funciona só no próprio PC e só desenha enquanto o OBS estiver olhando.
+
+**Standings e Relative**
+* **Cabeçalho e rodapé personalizáveis** (aba nova **Cabeçalho e rodapé**): escolha os itens e a ordem — sessão, relógio, SOF, incidentes, volta, pilotos, temperaturas do ar e da pista, umidade, óleo, TC, ABS, Brake Bias, melhor e última volta, meu iRating, hora local, hora da pista, volta do líder, circuito e grip. O último item fica encostado na direita; o que o simulador não informa some sozinho.
+* **Etiquetas por piloto no Standings** (opcional): bandeira quadriculada animada quando termina, bandeira preta, cronômetro roxo (melhor da sessão) e verde (melhor pessoal) e o tempo no pit, ao lado de cada linha, com 4 tamanhos.
+* **Aviso de bandeira e de classe mais rápida no Relative** (opcional): faixa na borda do Relative (em cima, embaixo ou dos lados) com a bandeira (amarela, azul, vermelha, detritos com listras vermelhas, Safety Car/FCY no LMU...) e a classe mais rápida chegando por trás ("HYPER 0.9s · +1 LMP2"), com a borda colorida e a animação das bordas se juntando.
+
+**Correções**
+* **Quadrado vermelho do modo de edição**: agora fica colado no módulo (antes cobria a janela inteira, maior que o desenho). Puxar a borda ou o canto muda a escala mantendo a proporção do desenho, com o lado oposto parado; clicar na margem transparente só move.
+
 ## 0.20.4
 
 **Correções**

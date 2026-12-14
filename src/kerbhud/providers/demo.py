@@ -39,7 +39,7 @@ from ..core.model import (
     CAP_CONTACT, CAP_DAMAGE, CAP_FLAGS, CAP_FUEL, CAP_POSE, CAP_SIDE_TRAFFIC, CAP_TIRE_DETAIL, CAP_INPUTS,
     CAP_PROFILE_IRATING, CAP_PROFILE_LICENSE, CAP_SHIFT_LIGHTS_DERIVED, CAP_STANDINGS,
     CAP_PLAYER_XY_ESTIMATED, CAP_STEERING_ANGLE, CAP_TIRE, CAP_TRACKMAP_PCT, CAP_TRACKMAP_XY, CarState, CarStatus,
-    CarDamage, ContactState, WeatherSlot, WeatherState, PlayerPose, TIRE_CORNERS, TireSet, TireWheel, DriverProfile, FuelState, Inputs, ProfileSource, SessionState, Sim, Snapshot,
+    CarDamage, ContactState, WeatherSlot, WeatherState, PlayerPose, TIRE_CORNERS, TireSet, TireWheel, DriverProfile, FuelState, Inputs, ProfileSource, SessionState, Sim, Snapshot, CarAids, BrakeState, EngineState, HybridState,
 )
 from .base import Provider
 
@@ -140,6 +140,8 @@ class Stage:
     leave: dict[str, float] = field(default_factory=dict)  # sai da sessão neste instante
     pits: dict[str, tuple[float, float]] = field(default_factory=dict)  # (início, fim) nos boxes
     retire: dict[str, float] = field(default_factory=dict)  # abandona (OUT, continua na lista)
+    finish: dict[str, float] = field(default_factory=dict)  # recebe a bandeira quadriculada (FINISHED, continua na lista)
+    dsq: dict[str, float] = field(default_factory=dict)  # desqualificado (bandeira preta, continua na lista)
     fight_behind: float = 0.0  # >0: o carro logo atrás do piloto fica a esta distância (s)
     fight_ahead: float = 0.0  # >0: idem à frente
     ends_at: Optional[float] = None  # a partir daqui todos saem e a sessão deixa de ser publicada
@@ -174,12 +176,13 @@ STAGES: dict[str, Stage] = {s.key: s for s in [
     Stage("corrida", "Corrida multiclasse: disputas, pits, abandono, NRG, logos, bandeiras; no fim todos saem",
           "Race", "DEMO Circuit - Corrida", 80.0, _MULTI, "me", gap_s=1.8,
           pits={"g3": (15.0, 30.0), "p2": (40.0, 52.0)}, retire={"g6": 20.0},
+          finish={"h1": 34.0, "h2": 35.0}, dsq={"g8": 33.0},
           leave={"l2": 38.0, "g8": 42.0, "h5": 46.0, "g5": 50.0, "h2": 54.0, "p1": 56.0, "g2": 58.0, "h6": 60.0,
                  "g1": 61.0, "p3": 62.0, "h3": 63.0, "g4": 64.0, "h1": 65.0, "me": 66.0, "g7": 67.0, "g3": 68.0,
                  "h4": 69.0, "l1": 70.0, "p2": 71.0},
           ends_at=72.0, fight_behind=0.7, fight_ahead=0.8, incidents=6,
           side_events=(("g4", 14.0, 20.0, "left"), ("g2", 16.0, 19.0, "right"), ("g4", 26.0, 30.0, "right")),
-          approach_events=(("g5", 32.0, 40.0),)),
+          approach_events=(("g5", 32.0, 40.0), ("h3", 42.0, 52.0), ("p1", 43.0, 53.0))),  # h3/p1: classes mais rápidas por trás
     Stage("monoclasse", "Corrida de UMA classe só: cabeçalho com a quantidade de pilotos", "Race",
           "DEMO Circuit - Monoclasse", 40.0, [f"f{i}" for i in range(1, 9)], "f7", gap_s=1.2,
           energy=False, fight_behind=0.6, fight_ahead=0.9, total_s=1800.0, incidents=3),
@@ -319,6 +322,16 @@ DEMO_FEATURES: dict[str, str] = {
     "standings_nrg_so_nas_classes_que_tem": "lmu",
     "standings_corrida_tempos_so_depois_da_1a_volta": "corrida",
     "standings_tempos_aparecem_quando_alguem_fez_tempo": "treino",
+    "standings_etiquetas_por_piloto": "corrida",
+    "relative_aviso_de_bandeira_e_classe_mais_rapida": "corrida",
+    "cabecalho_e_rodape_personalizaveis": "corrida",
+    "clima_e_vento_bussola_e_itens": "corrida",
+    "link_de_obs": "corrida",
+    "freios_discos_e_desempenho_de_freada": "corrida",
+    "motor_e_hibrido": "corrida",
+    "notas_de_pista": "corrida",
+    "historico_de_voltas": "corrida",
+    "limitador_de_pit": "box",
 }
 
 #: ordem do cenário padrão e o que cada nome de cenário significa
@@ -534,6 +547,10 @@ class DemoProvider(Provider):
                 status = CarStatus.PITS
             if k in st.retire and local >= st.retire[k]:
                 status = CarStatus.OUT
+            if k in st.finish and local >= st.finish[k]:
+                status = CarStatus.FINISHED
+            if k in st.dsq and local >= st.dsq[k]:
+                status = CarStatus.DISQUALIFIED
             lap_n = int(d // TRACK_LEN)
             lic_class, lic_sr = _LICENSES[slot % len(_LICENSES)]
             has_nrg = st.energy and e.cls in ("hyper", "gt3")
@@ -603,6 +620,12 @@ class DemoProvider(Provider):
         inputs = self._inputs(me.lap_dist_pct or 0.0, local) if me else None
         if inputs is not None:
             inputs.pit_limiter = me.status == CarStatus.PITS  # DEMO: limitador ligado nos boxes
+            if me.status == CarStatus.PITS:  # DEMO: entra um pouco rápido (SPEEDING) e logo anda no limite
+                pit = st.pits.get(st.player)
+                since = local - pit[0] if pit else 99.0
+                base = max(58.5, 72.0 - 7.0 * since)
+                inputs.speed_ms = max(0.0, base + 1.5 * math.sin(local * 1.3)) / 3.6
+                inputs.throttle, inputs.brake = 0.3, 0.0
         remaining = max(0.0, st.total_s - (base_t if not st.timed else local * 6))
         session = SessionState(
             active=not ended, track_name=st.track, track_length_m=TRACK_LEN,
@@ -615,7 +638,9 @@ class DemoProvider(Provider):
             sector_starts=[0.0, 1 / 3, 2 / 3],
             sector_yellow=([12.0 <= local < 18.0 or 36.0 <= local < 40.0, 12.0 <= local < 18.0, 26.0 <= local < 32.0]
                            if st.lmu_style and not ended else None),  # DEMO (LMU): amarela em setores (só o LMU informa)
-            start_phase=self._start_phase(st, local), start_lights=self._start_lights(st, local), pit_limit_kph=60.0)
+            start_phase=self._start_phase(st, local), start_lights=self._start_lights(st, local), pit_limit_kph=60.0,
+            time_of_day_s=(14 * 3600 + 20 * 60 + local * 60.0) % 86400,  # DEMO: hora na pista andando 1 min por segundo
+            grip="Moderada" if not st.lmu_style else "3")
         pit = st.pits.get(st.player)
         pit_request = bool(pit and pit[0] - 6.0 <= local < pit[0]) if me is not None else None  # DEMO: pede a parada antes de entrar
         caps = {CAP_STANDINGS, CAP_GAPS, CAP_BEST_LAST_LAP, CAP_CAR_NUMBER, CAP_CAR_MODEL, CAP_CLASS, CAP_INPUTS,
@@ -642,8 +667,14 @@ class DemoProvider(Provider):
             profile = DriverProfile(license_class="A", license_sr=3.2, irating=2500,
                                     source=ProfileSource.MANUAL, notes=["Valores fictícios do modo DEMO."])
         weather = self._weather(local)
+        weather.humidity_pct = None if st.lmu_style else 55.0 + 10.0 * math.sin(local / 12.0)  # só o iRacing informa
+        aids = CarAids(oil_c=96.0 + 4.0 * math.sin(local / 10.0), tc=3.0 if local % 20 < 10 else 4.0, abs=2.0,
+                       bias_front_pct=54.5 - (0.5 if local % 30 >= 15 else 0.0)) if me is not None else None
+        brakes = self._brakes(me.lap_dist_pct or 0.0, inputs) if me is not None and inputs is not None else None
+        engine, hybrid = self._powertrain(local, inputs) if inputs is not None else (None, None)
         return Snapshot(
-            sim=Sim.DEMO, connected=True, is_demo=True, weather=weather, pit_request=pit_request,
+            sim=Sim.DEMO, connected=True, is_demo=True, weather=weather, pit_request=pit_request, aids=aids,
+            brakes=brakes, engine=engine, hybrid=hybrid,
             session=session, inputs=inputs, cars=cars, player_idx=self._player_idx if me else None,
             fuel=fuel, damage=damage, contact=contact, tires=tires, pose=pose, side_traffic=side_traffic, timing=timing,
             in_garage=bool(me and me.status == CarStatus.GARAGE),
@@ -718,8 +749,12 @@ class DemoProvider(Provider):
         wet = min(100.0, max(0.0, 8.0 + 0.9 * rain + 10.0 * math.sin(local / 15.0)))
         slots = [WeatherSlot(m, 24.0 - 0.1 * m + 2.0 * math.sin((local + m) / 9.0), rain_at(local + m * 0.6), sky_at(local + m * 0.6))
                  for m in (15, 30, 45, 60)]
+        heading = (local * 9.0) % 360.0  # DEMO: o carro dá a volta na pista (o vento gira em relação a ele)
+        wind_from = 230.0 + 20.0 * math.sin(local / 13.0)  # vento vindo de sudoeste, oscilando um pouco
         return WeatherState(air_c=24.0 + 2.0 * math.sin(local / 20.0), track_c=33.0 + 3.0 * math.sin(local / 20.0) - 0.05 * rain,
-                            rain_pct=rain, wetness_pct=wet, sky=sky_at(local), forecast=slots)
+                            rain_pct=rain, wetness_pct=wet, sky=sky_at(local), forecast=slots,
+                            wind_ms=4.0 + 2.5 * math.sin(local / 7.0) + 0.6 * math.sin(local * 1.3),
+                            wind_rel_deg=(wind_from - heading) % 360.0, heading_deg=heading)
 
     @staticmethod
     def _contact(st: Stage, local: float, me) -> Optional[ContactState]:
@@ -753,6 +788,34 @@ class DemoProvider(Provider):
             return CarDamage(repair_required_s=0.0, repair_optional_s=0.0, tow_s=0.0)
         left = 1.0 if not pit or local < pit[0] else max(0.0, (pit[1] - local) / (pit[1] - pit[0]))
         return CarDamage(repair_required_s=45.0 * left, repair_optional_s=20.0 * left, tow_s=0.0)
+
+    @staticmethod
+    def _powertrain(local: float, inputs) -> tuple:
+        """DEMO: motor esquentando devagar e um híbrido que entrega na aceleração e recupera na freada."""
+        eng = EngineState(water_c=86.0 + 6.0 * math.sin(local / 25.0), oil_c=104.0 + 8.0 * math.sin(local / 30.0),
+                          oil_press_bar=4.2 + 0.4 * inputs.throttle, boost_bar=0.4 + 1.6 * inputs.throttle,
+                          map=3, map_max=5, warnings=("water",) if 40.0 <= local % 60.0 < 44.0 else ())
+        if inputs.brake > 0.1:
+            kw = -160.0 * inputs.brake
+        elif inputs.throttle > 0.85 and inputs.speed_ms > 35.0:
+            kw = 150.0
+        else:
+            kw = 0.0
+        soc = 55.0 + 25.0 * math.sin(local / 14.0)
+        hyb = HybridState(soc_pct=soc, power_kw=kw, state="deploy" if kw > 2 else ("regen" if kw < -2 else "idle"),
+                          motor_temp_c=62.0 + 10.0 * math.sin(local / 20.0), regen_level=6.0,
+                          deploy_mode=2.0, lap_deploy_left_pct=max(0.0, 100.0 - (local % 30.0) * 3.2))
+        return eng, hyb
+
+    @staticmethod
+    def _brakes(pct: float, inputs) -> BrakeState:
+        """DEMO: os discos esquentam em cada freada e esfriam na reta (frente mais quente que a traseira)."""
+        phase = (pct * 4.0) % 1.0
+        since = (phase - 0.12) % 1.0  # quanto da "curva" passou desde o pico da freada
+        heat = math.exp(-since / 0.28)
+        temps = {"fl": 330 + 520 * heat, "fr": 315 + 505 * heat, "rl": 260 + 330 * heat, "rr": 255 + 320 * heat}
+        b = inputs.brake
+        return BrakeState(temps_c=temps, pressure={"fl": b, "fr": b * 0.98, "rl": b * 0.8, "rr": b * 0.78})
 
     @staticmethod
     def _inputs(pct: float, t: float) -> Inputs:

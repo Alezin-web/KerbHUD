@@ -14,7 +14,7 @@ from ..core.autoprofile import AutoProfileSwitcher, parse_rules
 from ..core.log import get_logger
 from ..core.paths import config_dir
 from ..core.engine import Engine
-from ..core.layout import (COMPANIONS, layout_screen, set_layout_screen, MODULES, design_size, hug_size, refit_size, Layout, LayoutStore, ScreenInfo, pick_screen, pixels_to_rect,
+from ..core.layout import (COMPANIONS, layout_screen, set_layout_screen, MODULES, design_size, hug_size, refit_size, refit_offset, Layout, LayoutStore, ScreenInfo, pick_screen, pixels_to_rect,
                            preset_corrida, rect_to_pixels)
 from ..core.model import Snapshot
 from .context import ModuleContext
@@ -44,6 +44,8 @@ class OverlayManager(QObject):
         self.layout: Layout = preset_corrida()
         self.edit_mode = False
         self.overlay_visible = True
+        self.obs_active: set = set()  # módulos que o Link de OBS está desenhando agora (recebem dados mesmo escondidos)
+        self.obs_hide_screen = False  # "só no OBS": as janelas não aparecem na tela (só no modo de edição)
         self._last_snap: Optional[Snapshot] = None
         self._auto = AutoProfileSwitcher()  # perfis automáticos (jogo / pista / carro -> layout)
         self._auto_text, self._auto_rules = None, []
@@ -54,6 +56,11 @@ class OverlayManager(QObject):
         self._last_push: dict = {}
         self._tick.timeout.connect(self._on_tick)
         self._tick.start(max(5, int(1000 / max(1, int(settings.get("ui_hz", 30))))))
+
+        self._fast = QTimer(self)  # repintura rápida (~60 Hz) só enquanto algum módulo faz uma animação curta
+        self._fast.setTimerType(Qt.PreciseTimer)
+        self._fast.timeout.connect(self._on_fast)
+        self._fast.start(16)
 
         self._topmost = QTimer(self)  # reafirma o topo (o jogo pode reorganizar o z-order) sem cobrir a barra de tarefas
         self._topmost.timeout.connect(self._reassert_topmost)
@@ -183,11 +190,19 @@ class OverlayManager(QObject):
             self.load_active()
 
     # ---- visibilidade / edição ----------------------------------------- #
+    def obs_wants(self, mid: str) -> bool:
+        """O módulo apareceria agora (mesmas regras da tela, menos o "só no OBS" e o modo de edição)?"""
+        w = self.windows[mid]
+        return (self.overlay_visible and self._module_visible(mid)
+                and visibility.allowed(self.module_show_mode(mid), self._last_snap)
+                and not w.hidden_by_state(self._last_snap))
+
     def _sync_visibility(self) -> None:
         for mid, w in self.windows.items():
             want = self.overlay_visible and self._module_visible(mid)
             if want and not self.edit_mode:  # em edição tudo aparece, para poder posicionar
-                want = visibility.allowed(self.module_show_mode(mid), self._last_snap)
+                want = visibility.allowed(self.module_show_mode(mid), self._last_snap) and not w.hidden_by_state(self._last_snap)
+                want = want and not self.obs_hide_screen
             if want and not w.isVisible():
                 w.begin_fade_in()
                 w.show()
@@ -270,7 +285,8 @@ class OverlayManager(QObject):
             new = refit_size(mid, old_options, self.layout.modules[mid].options, w, h,
                              win.fixed_scale_px() if win.FIXED_SCALE else 1.0)
             if new is not None:
-                win.setGeometry(x, y, int(round(new[0])), int(round(new[1])))
+                dx, dy = refit_offset(mid, old_options, self.layout.modules[mid].options, w, h)  # o painel fica onde estava
+                win.setGeometry(int(round(x + dx)), int(round(y + dy)), int(round(new[0])), int(round(new[1])))
         except (AttributeError, TypeError, ValueError, KeyError):
             get_logger().warning("Não foi possível reajustar a janela de %s", mid, exc_info=True)
 
@@ -369,7 +385,10 @@ class OverlayManager(QObject):
         """O que decide a visibilidade por regra (se isto muda, os módulos precisam ser reavaliados)."""
         if snap is None:
             return None
-        return (snap.connected, snap.in_garage, snap.driving, snap.player() is not None, snap.is_demo)
+        me = snap.player()
+        return (snap.connected, snap.in_garage, snap.driving, me is not None, snap.is_demo,
+                me.status if me is not None else None,  # entrou/saiu do pit lane (Limitador de pit)
+                bool(snap.inputs and snap.inputs.pit_limiter))
 
     def _auto_profile(self, snap: Optional[Snapshot]) -> None:
         """Perfis automáticos: troca o layout quando o contexto (jogo + pista + carro) muda e fica estável."""
@@ -391,12 +410,12 @@ class OverlayManager(QObject):
             if self._vis_key(snap) != before:
                 self._sync_visibility()  # entrou/saiu da pista, da garagem ou dos menus: "só pista"/"só garagem" aparecem/somem
             for mid, w in self.windows.items():
-                if w.isVisible():
+                if w.isVisible() or mid in self.obs_active:
                     self._pending[mid] = snap
         now = time.monotonic()
         for mid in list(self._pending):
             w = self.windows[mid]
-            if not w.isVisible():
+            if not w.isVisible() and mid not in self.obs_active:
                 del self._pending[mid]
                 continue
             hz = w.REPAINT_HZ
@@ -410,6 +429,11 @@ class OverlayManager(QObject):
                 w.update()
             if w.fading_out and w.isVisible() and w.faded_out:
                 w.hide()  # fade-out terminou
+
+    def _on_fast(self) -> None:
+        for w in self.windows.values():
+            if w.fast_anim and w.isVisible():
+                w.update()
 
     def zoom_module(self, mid: str, factor: float) -> None:
         """Aumenta/diminui o texto do módulo (a janela acompanha na mesma proporção) e salva no layout."""

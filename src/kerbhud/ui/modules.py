@@ -34,6 +34,12 @@ from .tires_module import TiresModule
 from .weather_module import WeatherModule
 from .indicators_module import IndicatorsModule
 from .forecast_module import ForecastModule
+from .windmon_module import WindMonitorModule
+from .brakes_module import BrakesModule
+from .powertrain_module import PowertrainModule
+from .notes_module import TrackNotesModule
+from .lapbook_module import LapBookModule
+from .pitlimiter_module import PitLimiterModule
 from .stint_module import StintModule
 from .slipwheels_module import SlipWheelsModule
 from .telemetry_module import TelemetryModule
@@ -103,5 +109,5 @@ def create_module(module_id: str, ctx: ModuleContext | None = None) -> ModuleWin
            "fuel": FuelModule, "damage": DamageModule, "tires": TiresModule,
            "spotter": SpotterModule, "spotter_right": SpotterRightModule, "radar": RadarModule, "digflag": DigFlagModule,
            "delta": DeltaModule, "gforce": GForceModule, "pace": PaceModule,
-           "pit": PitModule, "saver": SaverModule, "rivals": RivalsModule, "weather": WeatherModule, "forecast": ForecastModule, "stint": StintModule, "slipwheels": SlipWheelsModule}.get(module_id, PlaceholderModule)
+           "pit": PitModule, "saver": SaverModule, "rivals": RivalsModule, "weather": WeatherModule, "forecast": ForecastModule, "wind": WindMonitorModule, "brakes": BrakesModule, "engine": PowertrainModule, "notes": TrackNotesModule, "laps": LapBookModule, "pitlimiter": PitLimiterModule, "stint": StintModule, "slipwheels": SlipWheelsModule}.get(module_id, PlaceholderModule)
     return cls(spec, ctx)

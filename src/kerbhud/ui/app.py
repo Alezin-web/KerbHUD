@@ -105,6 +105,8 @@ class Tray:
         self._apply_settings = apply_settings
         self._dialog = None
         self.window = None  # MainWindow (definida depois pelo run())
+        self.obs = None  # ObsController (Link de OBS; definido pelo run())
+        self._obs_dialog = None
         self.updates = None  # UpdateController (definido pelo run())
         self.tray = QSystemTrayIcon(_tray_icon(), app)
         self.menu = QMenu()
@@ -151,6 +153,9 @@ class Tray:
             menu.addSeparator()
         menu.addAction(tr("Abrir janela principal"), self.show_window)
         menu.addAction(tr("Configurações..."), self._open_settings)
+        if self.obs is not None:
+            menu.addAction(tr("Link de OBS (Browser Source)..."), self.open_obs)
+        menu.addAction(tr("Notas de pista..."), self.open_notes)
         menu.addSeparator()
         act = _act(tr("Modo de edição") + hint("toggle_edit"), menu, checkable=True)
         act.setChecked(m.edit_mode)
@@ -452,6 +457,22 @@ class Tray:
             except ValueError as exc:
                 QMessageBox.warning(None, tr("Nome inválido"), str(exc))
 
+    def open_notes(self) -> None:
+        from .notes_module import NotesDialog
+        self._notes_dialog = NotesDialog(self.m)
+        self._notes_dialog.show()
+
+    def open_obs(self) -> None:
+        if self.obs is None:
+            return
+        if self._obs_dialog is not None and self._obs_dialog.isVisible():
+            self._obs_dialog.raise_()
+            self._obs_dialog.activateWindow()
+            return
+        from .obs_link import ObsDialog
+        self._obs_dialog = ObsDialog(self.obs)
+        self._obs_dialog.show()
+
     def _open_settings(self) -> None:
         if self._dialog is not None and self._dialog.isVisible():
             self._dialog.raise_()
@@ -719,6 +740,9 @@ def run(sim: str = "auto", edit: bool = False, demo_scenario: str | None = None)
     engine.start()
     store = LayoutStore(layouts_dir())
     store.ensure_defaults()
+    from ..core.layout import TEST_LAYOUT_FILE
+    if TEST_LAYOUT_FILE.exists():  # zip de teste: o layout de testes vira o padrão (uma vez por versão do arquivo)
+        store.install_test_layout(TEST_LAYOUT_FILE)
     ctx = ModuleContext(settings=settings, history=history, logos_dir=logos_dir(), tracks_dir=tracks_dir(),
                         logos=icons.LogoCache(logos_dir(), wordmark=bool(settings.get("logo_wordmark", True))),
                         flags=icons.FlagCache(flags_dir()),
@@ -781,6 +805,9 @@ def run(sim: str = "auto", edit: bool = False, demo_scenario: str | None = None)
     app.installNativeEventFilter(hk_filter)
 
     tray = Tray(app, manager, engine, registry.errors, apply_settings)
+    from .obs_link import ObsController
+    tray.obs = ObsController(manager, settings, ctx.save_setting)  # Link de OBS (só liga se a pessoa ligou)
+    app.aboutToQuit.connect(tray.obs.stop)
     tray.notify_hotkey_errors()
     if edit:
         manager.set_edit_mode(True)

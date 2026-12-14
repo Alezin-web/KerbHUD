@@ -12,25 +12,17 @@ from PIL import Image, ImageDraw, ImageFont
 
 W, MARGIN, GAP, COLS = 3000, 80, 60, 3
 BG, PANEL, LINE, RED, WHITE, GRAY = "#15151a", "#1d1d23", "#2a2a31", "#e10600", "#f4f4f5", "#9a9aa6"
-BOX_H, CAP_H, TITLE_H = 430, 112, 136
+BOX_H, CAP_H, TITLE_H = 640, 112, 136
 FONTS = Path("/usr/share/fonts/opentype/inter")
 
 # (arquivos [(nome, recorte opcional (l, t, r, b))], título PT, título EN, legenda PT, legenda EN)
 TILES = [
-    ([("tema-escuro.png", None)], "Tema escuro", "Dark theme", "O visual de sempre, multiclasse", "The usual look, multiclass"),
-    ([("tema-claro.png", None)], "Tema claro", "Light theme", "Linhas claras para telas muito iluminadas", "Light rows for very bright screens"),
-    ([("alto-contraste.png", None)], "Alto contraste", "High contrast", "Fundo preto e letras brancas", "Black background and white text"),
-    ([("minha-linha.png", None)], "Cor da minha linha", "My row color", "11 cores e intensidade à escolha", "11 colors and a strength of your choice"),
-    ([("daltonico.png", None)], "Modo daltônico", "Colorblind mode", "Azul e laranja no lugar de verde e vermelho", "Blue and orange instead of green and red"),
-    ([("rivais.png", None)], "Rivais diretos", "Direct rivals", "Carro da frente e de trás destacados", "Car ahead and behind highlighted"),
-    ([("casas.png", None)], "Casas decimais", "Decimal places", "Diferença e intervalo com 1 a 3 casas", "Gap and interval with 1 to 3 decimals"),
-    ([("lider.png", None)], "Texto do líder", "Leader text", "LEAD, traço, zero ou em branco", "LEAD, dash, zero or blank"),
-    ([("favoritos.png", None)], "Nomes e favoritos", "Names and favorites", "MAIÚSCULAS e pilotos sempre visíveis", "UPPERCASE and always-visible drivers"),
-    ([("voltas.png", None)], "Voltas recentes", "Recent laps", "Melhor das últimas N voltas e variação", "Best of the last N laps and change"),
-    ([("estrutura.png", None)], "Estrutura do Standings", "Standings structure", "Favoritos, espaço entre classes e sessões", "Favorites, class spacing and sessions"),
-    ([("cabecalho.png", None)], "Cabeçalho", "Header", "SOF, temperatura do ar e da pista", "SOF, air and track temperature"),
-    ([("perfis.png", None)], "Perfis automáticos", "Automatic profiles", "O layout muda por jogo, pista e carro", "The layout changes by game, track and car"),
-    ([("volante.png", None)], "Tamanho do volante", "Wheel size", "100%, 125% ou 150%", "100%, 125% or 150%"),
+    ([("clima.png", None)], "Clima e Vento", "Weather & Wind", "Bússola com o vento em relação ao carro", "Compass with the wind relative to the car"),
+    ([("freios.png", None)], "Freios", "Brakes", "Discos, pressão, pedal e cada freada", "Discs, pressure, pedal and every braking zone"),
+    ([("motor.png", None)], "Motor + Híbrido", "Engine + Hybrid", "Temperaturas, bateria, deploy e regen", "Temperatures, battery, deploy and regen"),
+    ([("notas.png", None)], "Notas de pista", "Track notes", "A nota de cada curva na hora certa", "Each corner's note at the right time"),
+    ([("voltas.png", None)], "Histórico de voltas", "Lap history", "Setores, combustível e velocidade máxima", "Sectors, fuel and top speed"),
+    ([("pit.png", None)], "Limitador de pit", "Pit limiter", "Velocidade contra o limite dos boxes", "Speed against the pit lane limit"),
 ]
 
 

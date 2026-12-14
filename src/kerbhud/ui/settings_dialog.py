@@ -309,12 +309,16 @@ class ModuleConfigDialog(QDialog):
         form_texts = QFormLayout()  # aba "Textos" (group == "textos")
         form_laps = QFormLayout()  # aba "Voltas" (group == "voltas")
         form_struct = QFormLayout()  # aba "Estrutura" (group == "estrutura")
+        bars_box = QHBoxLayout()  # aba "Cabeçalho e rodapé" (kind == "slots"): uma lista por barra, lado a lado
         side_left, side_right = QVBoxLayout(), QVBoxLayout()  # aba "Colunas"/"Canais": lista de itens | ordem
         self._side_title = ""
         has_side = False
         for o in specs_for(mid):
             cur = o.get(opts)
             form_t = form_colors if o.group == "cores" else form_texts if o.group == "textos" else form_laps if o.group == "voltas" else form_struct if o.group == "estrutura" else form
+            if o.kind == "slots":  # itens que a pessoa liga/desliga e reordena (cabeçalho/rodapé)
+                bars_box.addLayout(self._slots_list(manager, mid, o, cur), 1)
+                continue
             if o.kind == "int":  # número digitado pela pessoa
                 sp = QSpinBox()
                 sp.setRange(*o.choices)
@@ -433,12 +437,22 @@ class ModuleConfigDialog(QDialog):
         if form_struct.rowCount():
             struct_tab = QWidget()
             struct_tab.setLayout(form_struct)
+        bars_tab = None
+        if bars_box.count():
+            bars_tab = QWidget()
+            outer = QVBoxLayout(bars_tab)
+            hint = QLabel(tr("Marque os itens e use Subir/Descer para a ordem. O último item fica encostado na direita. "
+                             "Itens que o simulador não informa não aparecem."))
+            hint.setWordWrap(True)
+            outer.addWidget(hint)
+            outer.addLayout(bars_box, 1)
         laps_tab = None
         if form_laps.rowCount():
             laps_tab = QWidget()
             laps_tab.setLayout(form_laps)
         col = QVBoxLayout(self)
-        if has_side or colors_tab is not None or texts_tab is not None or laps_tab is not None or struct_tab is not None:
+        if (has_side or colors_tab is not None or texts_tab is not None or laps_tab is not None or struct_tab is not None
+                or bars_tab is not None):
             # colunas/canais e ordem numa aba própria, lado a lado (antes ficavam no fim da lista, escondidas)
             side = QWidget()
             row = QHBoxLayout(side)
@@ -450,6 +464,8 @@ class ModuleConfigDialog(QDialog):
                 tabs.addTab(_scroll(side), self._side_title or tr("Colunas"))
             if struct_tab is not None:
                 tabs.addTab(_scroll(struct_tab), tr("Estrutura"))
+            if bars_tab is not None:
+                tabs.addTab(_scroll(bars_tab), tr("Cabeçalho e rodapé"))
             if laps_tab is not None:
                 tabs.addTab(_scroll(laps_tab), tr("Voltas"))
             if texts_tab is not None:
@@ -468,3 +484,46 @@ class ModuleConfigDialog(QDialog):
             self.resize(min(560, int(avail.width() * 0.9)), min(620, int(avail.height() * 0.85)))
         except Exception:  # noqa: BLE001 - sem tela (testes): tamanho padrão
             self.resize(560, 560)
+
+    @staticmethod
+    def _slots_list(manager, mid: str, o, cur) -> QVBoxLayout:
+        """Lista com caixinhas (liga/desliga) e Subir/Descer: os ligados vêm primeiro, na ordem salva."""
+        col = QVBoxLayout()
+        col.addWidget(QLabel(tr(o.label)))
+        labels = dict(o.choices)
+        lst = QListWidget()
+        on = [k for k in cur if k in labels]
+        for key in on + [k for k, _l in o.choices if k not in on]:
+            it = QListWidgetItem(tr(labels[key]))
+            it.setData(Qt.UserRole, key)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if key in on else Qt.Unchecked)
+            lst.addItem(it)
+        if lst.count():
+            lst.setCurrentRow(0)
+
+        def _emit(*_a):
+            manager.set_option(mid, o.key, [lst.item(i).data(Qt.UserRole) for i in range(lst.count())
+                                            if lst.item(i).checkState() == Qt.Checked])
+
+        def _move(delta):
+            row = lst.currentRow()
+            new = row + delta
+            if row < 0 or not 0 <= new < lst.count():
+                return
+            lst.blockSignals(True)
+            it = lst.takeItem(row)
+            lst.insertItem(new, it)
+            lst.setCurrentRow(new)
+            lst.blockSignals(False)
+            _emit()
+        lst.itemChanged.connect(_emit)
+        up, down = QPushButton(tr("Subir")), QPushButton(tr("Descer"))
+        up.clicked.connect(lambda _c=False: _move(-1))
+        down.clicked.connect(lambda _c=False: _move(1))
+        box = QHBoxLayout()
+        box.addWidget(up)
+        box.addWidget(down)
+        col.addWidget(lst, 1)
+        col.addLayout(box)
+        return col

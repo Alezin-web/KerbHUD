@@ -95,7 +95,8 @@ class StructTest(unittest.TestCase):
                   "columns_qualify", "columns_race", "int_decimals", "int_sign", "int_leader"):
             self.assertIn(k, keys)
         self.assertEqual(keys["favorites"].kind, "text")
-        self.assertEqual(keys["header_items"].apply, "optdict")
+        self.assertEqual(keys["header_items"].kind, "slots")  # liga/desliga e reordena (aba "Cabeçalho e rodapé")
+        self.assertEqual(keys["footer_items"].kind, "slots")
         self.assertEqual(keys["favorites"].get({"favorites": "A, #3"}), "a, #3")
         self.assertEqual(keys["columns_race"].get({}), set(DEFAULT_COLUMNS))
         self.assertNotIn("favorites", {o.key for o in specs_for("relative")})

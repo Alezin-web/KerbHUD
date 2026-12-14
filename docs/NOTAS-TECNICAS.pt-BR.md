@@ -15,6 +15,23 @@ Overlay de Sim Racing para **iRacing** e **Le Mans Ultimate**.
 * **Etapa 2:** janelas de overlay (sem borda, transparentes, sempre no
   topo, click-through), modo de edição, layouts, atalhos globais e ícone de bandeja.
 
+## DEMO na 0.21.0: onde ver cada novidade
+
+| Novidade | Cenário do DEMO | Como ver |
+|---|---|---|
+| Clima e Vento | `corrida` | Ligue o módulo; o vento gira em volta do carro e o clima varia em ciclo |
+| Freios | `corrida` | Ligue o módulo; os discos esquentam a cada freada e a lista de freadas enche |
+| Motor + Híbrido | `corrida` | Ligue o módulo; DEPLOY na aceleração, REGEN na freada, aviso de água quente de tempos em tempos |
+| Notas de pista | `corrida` | Ligue o módulo; o DEMO tem notas de exemplo (aparecem depois que a volta do traçado fecha) |
+| Histórico de voltas | `corrida` | Ligue o módulo e aguarde algumas voltas |
+| Limitador de pit | `box` | O carro entra nos boxes com o limitador ligado |
+| Link de OBS | qualquer um | Config → Link de OBS; abra o link no navegador |
+| Cabeçalho e rodapé (Standings e Relative) | `corrida` | Aba **Cabeçalho e rodapé**: todos os itens têm valor no DEMO |
+| Etiquetas por piloto (Standings) | `corrida` | Ligue em Config do Standings |
+| Aviso de bandeira e classe mais rápida (Relative) | `corrida` | Ligue em Config do Relative |
+
+**Ainda sem teste dentro do jogo:** a direção do vento e do norte, as unidades da hora da pista, os níveis de grip do LMU, a temperatura dos discos do LMU, os nomes das variáveis de híbrido do iRacing, o mapa do motor do LMU, os setores do Histórico de voltas, o Link de OBS com o OBS de verdade e o visual de todos os módulos novos com o Qt real.
+
 ## DEMO na 0.20.0: onde ver cada novidade
 
 | Novidade | Cenário do DEMO | Como ver |
@@ -144,6 +161,8 @@ Escolha pela bandeja (**DEMO: cenário**, com "Pular para a próxima etapa") ou 
    `git tag vX.Y.Z` e `git push origin vX.Y.Z`. O workflow confere que a tag bate com a versão, roda os testes, gera o `.exe`
    e publica o Release sozinho (acompanhe na aba *Actions*).
 4. Quem já tem o KerbHUD clica em *Ajuda → Verificar atualizações...* e atualiza sem abrir o GitHub.
+5. Zips de TESTE trazem `config/layout-de-teste.json` (layout do Alex, fica ativo na 1ª abertura). O zip OFICIAL não
+   leva esse arquivo (o `.gitignore` já o deixa fora do GitHub).
 Quem usa o `.exe` baixa **`KerbHUD-windows.zip`** do Release uma única vez; as próximas versões vêm pela interface.
 O workflow e o atualizador do `.exe` **não foram testados** (sem Windows/rede aqui): se o primeiro Release falhar, envie o log.
 

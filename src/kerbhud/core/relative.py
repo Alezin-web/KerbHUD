@@ -20,7 +20,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import numfmt
+from . import alerts, baritems, numfmt
 from .model import CarState, CarStatus, Snapshot
 from .sessioninfo import SessionBar, build_session_bar
 from .irating import IR_STYLES
@@ -78,6 +78,9 @@ class RelExtra:
     row_extra: int = 0  # altura a mais (ou a menos) de cada linha, sem mudar o tamanho do texto
     block_order: tuple = BLOCKS
     temps: str = "off"  # temperatura no rodapé: off | track | air | both
+    alert: alerts.AlertOpts = alerts.AlertOpts()  # aviso na borda: bandeira + classe mais rápida
+    header_items: tuple = baritems.RELATIVE_HEADER_DEFAULT  # itens do cabeçalho, na ordem (o último encosta na direita)
+    footer_items: tuple = ("session", "time", "lap")  # itens do rodapé, na ordem (vazio = sem rodapé)
 
 
 def get_rel_extra(options: dict) -> RelExtra:
@@ -104,7 +107,12 @@ def get_rel_extra(options: dict) -> RelExtra:
                     col("receding_color", "cyan"), o.get("class_warning") is True,
                     num("class_warn_s", CLASS_WARN_CHOICES, 6.0), col("lapdiff_plus_color", AUTO),
                     col("lapdiff_minus_color", AUTO), o.get("show_absent", True) is not False, extra,
-                    sanitize_blocks(o.get("block_order")), o.get("temps") if o.get("temps") in TEMP_CHOICES else "off")
+                    sanitize_blocks(o.get("block_order")), o.get("temps") if o.get("temps") in TEMP_CHOICES else "off",
+                    alerts.get_alert_options(o),
+                    baritems.parse_items(o.get("header_items"), baritems.RELATIVE_HEADER_DEFAULT),
+                    baritems.parse_items(o.get("footer_items"), baritems.relative_footer_default(
+                        o.get("show_race_time", True) is not False, o.get("show_lap", True) is not False,
+                        o.get("temps") if o.get("temps") in TEMP_CHOICES else "off")))
 
 
 @dataclass(frozen=True)
@@ -128,8 +136,8 @@ class RelativeOptions:
 
     @property
     def show_footer(self) -> bool:
-        """Sem tempo de corrida e sem volta, o rodapé inteiro some."""
-        return self.show_race_time or self.show_lap or self.extra.temps != "off"
+        """Sem nenhum item no rodapé, ele inteiro some."""
+        return bool(self.extra.footer_items)
 
 
 def get_relative_options(options: dict) -> RelativeOptions:
@@ -181,8 +189,10 @@ NAME_FONT_PX = 18.0  # tamanho do nome do piloto (referência de legibilidade)
 
 def relative_design_size(options: dict) -> tuple[float, float]:
     o = get_relative_options(options)
-    return ((COMPACT_W if o.compact else DESIGN_W) + o.text.name_extra,
-            HEADER_H + (o.ahead + 1 + o.behind) * (ROW_H + o.extra.row_extra) + (FOOTER_H if o.show_footer else 0.0))
+    left, top, right, bottom = alerts.alert_reserve(o.extra.alert)  # faixas do aviso na borda
+    return ((COMPACT_W if o.compact else DESIGN_W) + o.text.name_extra + left + right,
+            HEADER_H + (o.ahead + 1 + o.behind) * (ROW_H + o.extra.row_extra) + (FOOTER_H if o.show_footer else 0.0)
+            + top + bottom)
 
 
 # ---- modelo -------------------------------------------------------------- #

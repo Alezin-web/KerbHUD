@@ -198,6 +198,10 @@ class WeatherState:
     wetness_pct: Optional[float] = None  # pista molhada (0 = seca, 100 = encharcada)
     sky: Optional[str] = None  # clear | partly | cloudy | overcast | rain
     forecast: Optional[list] = None  # lista de WeatherSlot
+    humidity_pct: Optional[float] = None  # umidade relativa do ar (0..100); só o iRacing informa
+    wind_ms: Optional[float] = None  # velocidade do vento (m/s)
+    wind_rel_deg: Optional[float] = None  # de ONDE o vento vem, em graus a partir do bico do carro (horário; 0 = de frente)
+    heading_deg: Optional[float] = None  # para onde o carro aponta, em graus a partir do NORTE (horário); só o iRacing
 
 
 TIRE_CORNERS = ("fl", "fr", "rl", "rr")  # dianteira esq., dianteira dir., traseira esq., traseira dir.
@@ -265,6 +269,55 @@ class SessionState:
     start_phase: Optional[str] = None  # largada: "ready" | "set" | "go" (iRacing) | "lights" (LMU, ver start_lights); None = fora da largada
     start_lights: Optional[tuple] = None  # (luzes acesas, total) na contagem de largada (LMU)
     pit_limit_kph: Optional[float] = None  # limite de velocidade nos boxes, quando o simulador informa (iRacing)
+    time_of_day_s: Optional[float] = None  # hora do dia NA PISTA, em segundos desde a meia-noite (VERIFICAR no jogo)
+    grip: Optional[str] = None  # aderência/borracha da pista como o jogo descreve (iRacing: texto; LMU: nível); None = não informa
+
+
+@dataclass
+class EngineState:
+    """Motor do carro do piloto. None = o simulador não informa (cada carro publica o que tem)."""
+    water_c: Optional[float] = None
+    oil_c: Optional[float] = None
+    oil_press_bar: Optional[float] = None  # iRacing
+    fuel_press_bar: Optional[float] = None  # iRacing
+    voltage: Optional[float] = None  # iRacing
+    boost_bar: Optional[float] = None  # pressão do turbo (LMU) / coletor (iRacing)
+    map: Optional[int] = None  # mapa do motor elétrico/potência (LMU: mMotorMap)
+    map_max: Optional[int] = None
+    warnings: tuple = ()  # "water" | "oil_temp" | "oil_press" | "fuel_press" | "stalled" | "overheat" | "rev_limit"
+
+
+@dataclass
+class HybridState:
+    """Parte híbrida (iRacing GTP/LMDh, LMU Hypercar). None em tudo = carro sem híbrido."""
+    soc_pct: Optional[float] = None  # carga da bateria (0..100)
+    power_kw: Optional[float] = None  # + entregando (deploy), - recuperando (regen)
+    state: Optional[str] = None  # "deploy" | "regen" | "idle"
+    motor_temp_c: Optional[float] = None  # LMU
+    motor_water_c: Optional[float] = None  # LMU
+    regen_level: Optional[float] = None  # LMU: mRegen
+    deploy_mode: Optional[float] = None  # iRacing: dcMGUKDeployMode
+    regen_gain: Optional[float] = None  # iRacing: dcMGUKRegenGain
+    lap_deploy_left_pct: Optional[float] = None  # iRacing: quanto ainda pode entregar nesta volta
+
+
+@dataclass
+class BrakeState:
+    """Freios do carro do piloto, por roda (chaves de TIRE_CORNERS). None = o simulador não informa.
+    * temps_c: temperatura do disco (°C) — LMU; o iRacing não publica.
+    * pressure: pressão em cada roda de 0 a 1 (LMU) ou, no iRacing, a pressão na linha em bar (`pressure_bar`)."""
+    temps_c: Optional[dict] = None
+    pressure: Optional[dict] = None
+    pressure_bar: Optional[dict] = None
+
+
+@dataclass
+class CarAids:
+    """Ajustes e temperaturas do carro do piloto que o simulador informa (cabeçalho/rodapé). None = não informa."""
+    oil_c: Optional[float] = None  # temperatura do óleo (°C)
+    tc: Optional[float] = None  # nível do controle de tração escolhido no carro
+    abs: Optional[float] = None  # nível do ABS
+    bias_front_pct: Optional[float] = None  # balanço de freio: % na dianteira
 
 
 @dataclass
@@ -289,6 +342,10 @@ class Snapshot:
     in_garage: Optional[bool] = None  # piloto local na garagem (None = o simulador não informa)
     driving: Optional[bool] = None  # piloto DENTRO do carro, dirigindo (False = replay, tela de resultado, entre sessões; None = não informa)
     profile: DriverProfile = field(default_factory=DriverProfile)
+    aids: Optional[CarAids] = None  # óleo, TC, ABS e balanço de freio do carro do piloto
+    brakes: Optional[BrakeState] = None  # temperatura dos discos / pressão por roda
+    engine: Optional[EngineState] = None  # água, óleo, pressões, turbo, mapa e avisos do motor
+    hybrid: Optional[HybridState] = None  # bateria, deploy/regen (carros híbridos)
     capabilities: frozenset[str] = frozenset()
     warnings: list[str] = field(default_factory=list)
     status_text: str = ""

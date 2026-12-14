@@ -6,3 +6,6 @@ dist/
 build_exe/work/
 __pycache__/
 *.pyc
+
+# layout dos zips de TESTE (nunca vai para o GitHub nem para os zips oficiais)
+config/layout-de-teste.json

@@ -18,6 +18,10 @@ from typing import Optional
 
 from ..core.slip import body_slip_deg
 from ..core.weather import lmu_weather
+from ..core.caraids import clean_time_of_day, lmu_aids, lmu_grip
+from ..core.windmon import lmu_wind
+from ..core.brakes import lmu_brakes
+from ..core.powertrain import lmu_engine, lmu_hybrid
 from ..core.assists import lockup
 from ..core.sectorflags import FinishWatch, SectorFlagWatch
 from ..core.laptiming import LapRaw, LapTimer
@@ -330,6 +334,8 @@ class LmuProvider(Provider):
             start_phase="lights" if active and int(info.mGamePhase) == 4 else None,  # contagem de largada (VERIFICAR no jogo)
             start_lights=(max(0, min(int(info.mStartLight), int(info.mNumRedLights))), int(info.mNumRedLights))
             if active and int(info.mGamePhase) == 4 and int(info.mNumRedLights) > 0 else None,
+            time_of_day_s=clean_time_of_day(getattr(info, "mTimeOfDay", None)) if active else None,  # VERIFICAR: unidade
+            grip=lmu_grip(getattr(info, "mTrackGripLevel", None)) if active else None,  # VERIFICAR: nomes dos níveis
         )
 
         cars: list[CarState] = []
@@ -499,9 +505,40 @@ class LmuProvider(Provider):
         timing = self._timing(me_v, telem, cars, player_idx, track_name)
         weather = lmu_weather(info.mAmbientTemp, info.mTrackTemp, info.mRaining, info.mAvgPathWetness, info.mDarkCloud) \
             if active else None  # °C; chuva, pista molhada e nuvens de 0 a 1 (VERIFICAR no jogo); sem previsão
+        if weather is not None:  # vento: mWind (para onde o ar vai, no mundo) contra a frente do carro (VERIFICAR no jogo)
+            wv = getattr(info, "mWind", None)
+            xz = (getattr(wv, "x", None), getattr(wv, "z", None)) if wv is not None else None
+            weather.wind_ms, weather.wind_rel_deg = lmu_wind(xz, pose)
+            if xz is not None:
+                debug["vento_bruto"] = f"mWind x={xz[0]} z={xz[1]}"
+        brakes = lmu_brakes(telem.mWheels) if (telem is not None and active) else None  # discos (°C) e pressão
+        engine = hybrid = None
+        if telem is not None and active:  # motor e híbrido (VERIFICAR no jogo: unidades e o estado do motor elétrico)
+            ga = lambda n: getattr(telem, n, None)  # noqa: E731
+            engine = lmu_engine(ga("mEngineWaterTemp"), ga("mEngineOilTemp"), ga("mTurboBoostPressure"),
+                                bool(ga("mOverheating")), ga("mMotorMap"), ga("mMotorMapMax"))
+            hybrid = lmu_hybrid(ga("mBatteryChargeFraction"), ga("mStateOfCharge"), ga("mElectricBoostMotorTorque"),
+                                ga("mElectricBoostMotorRPM"), ga("mElectricBoostMotorState"),
+                                ga("mElectricBoostMotorTemperature"), ga("mElectricBoostWaterTemperature"), ga("mRegen"))
+            debug["hibrido_bruto"] = (f"carga={ga('mBatteryChargeFraction')} soc={ga('mStateOfCharge')} "
+                                      f"torque={ga('mElectricBoostMotorTorque')} rpm={ga('mElectricBoostMotorRPM')} "
+                                      f"estado={ga('mElectricBoostMotorState')} regen={ga('mRegen')} "
+                                      f"mapa={ga('mMotorMap')}/{ga('mMotorMapMax')} turbo={ga('mTurboBoostPressure')}")
+        if brakes is not None and telem is not None:
+            debug["freios_brutos"] = " ".join(f"{c}={round(float(w.mBrakeTemp), 1)}/{round(float(w.mBrakePressure), 2)}"
+                                              for c, w in zip(("fl", "fr", "rl", "rr"), telem.mWheels))
+        aids = None
+        if telem is not None and active:  # óleo, TC, ABS e balanço de freio do carro do piloto (VERIFICAR no jogo)
+            aids = lmu_aids(getattr(telem, "mEngineOilTemp", None), getattr(telem, "mTC", None), getattr(telem, "mTCMax", None),
+                            getattr(telem, "mABS", None), getattr(telem, "mABSMax", None), getattr(telem, "mRearBrakeBias", None))
+            debug["ajustes_brutos"] = (f"oleo={getattr(telem, 'mEngineOilTemp', None)} tc={getattr(telem, 'mTC', None)}/"
+                                       f"{getattr(telem, 'mTCMax', None)} abs={getattr(telem, 'mABS', None)}/"
+                                       f"{getattr(telem, 'mABSMax', None)} freio_tras={getattr(telem, 'mRearBrakeBias', None)}")
+        if active:
+            debug["hora_e_grip_brutos"] = f"mTimeOfDay={getattr(info, 'mTimeOfDay', None)} mTrackGripLevel={getattr(info, 'mTrackGripLevel', None)}"
         return Snapshot(
             sim=Sim.LMU, connected=True, session=session, inputs=inputs, cars=cars, timing=timing,
-            player_idx=player_idx, profile=profile, capabilities=frozenset(caps), fuel=fuel, damage=damage, contact=contact, tires=tires, pose=pose, weather=weather,
+            player_idx=player_idx, profile=profile, capabilities=frozenset(caps), fuel=fuel, damage=damage, contact=contact, tires=tires, pose=pose, weather=weather, aids=aids, brakes=brakes, engine=engine, hybrid=hybrid,
             pit_request=(int(me_v.mPitState) == 1) if (active and me_v is not None) else None,  # rF2: 1 = pedido (VERIFICAR no jogo)
             in_garage=(next((c.status == CarStatus.GARAGE for c in cars if c.is_player), None)),  # VERIFICAR no jogo
             warnings=warnings,

@@ -4,6 +4,7 @@ transmissão. Logotipos de marcas só são usados se o próprio usuário os colo
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Optional
 
@@ -148,6 +149,43 @@ def pos_change(p: QPainter, rect: QRectF, change: int) -> None:
     p.setFont(make_font(16, True))
     p.drawText(QRectF(rect.left() + 20, rect.top(), rect.width() - 20, rect.height()),
                Qt.AlignLeft | Qt.AlignVCenter, str(abs(change)))
+
+
+def checker_flag(p: QPainter, x: float, cy: float, w: float = 22.0, h: float = 16.0, wave: Optional[float] = None) -> None:
+    """Bandeira quadriculada (piloto terminou). Com `wave` (fase), ela ondula como uma bandeira ao vento."""
+    top = cy - h / 2
+    cols, rows = 6, 4
+    cw, ch = w / cols, h / rows
+    p.setPen(Qt.NoPen)
+    for c in range(cols):
+        dy = 0.0 if wave is None else math.sin(wave + c * 0.95) * 1.8 * (0.35 + c / cols)  # a ponta solta balança mais
+        for r in range(rows):
+            p.setBrush(QColor("#f2f2f2" if (r + c) % 2 == 0 else "#111111"))
+            p.drawRect(QRectF(x + c * cw, top + r * ch + dy, cw + 0.4, ch))
+    p.setBrush(QColor("#d8d8d8"))
+    p.drawRect(QRectF(x - 2.0, top - 2.0, 2.0, h + 6.0))  # mastro
+
+
+def black_flag(p: QPainter, x: float, cy: float, size: float = 16.0) -> None:
+    """Bandeira preta (piloto desqualificado): quadrado preto com borda clara."""
+    p.setPen(QPen(QColor("#e6e6e6"), 1.6))
+    p.setBrush(QColor("#0b0b0e"))
+    p.drawRoundedRect(QRectF(x, cy - size / 2, size, size), 2.5, 2.5)
+
+
+def stopwatch(p: QPainter, x: float, cy: float, bg: str, fg: str, size: float = 20.0) -> None:
+    """Cronômetro num quadrado arredondado: `bg`/`fg` são as cores do fundo e do desenho (roxo ou verde)."""
+    p.setPen(QPen(QColor(fg), 1.4))
+    p.setBrush(QColor(bg))
+    box = QRectF(x, cy - size / 2, size, size)
+    p.drawRoundedRect(box, 4, 4)
+    c = QPointF(x + size / 2, cy + 1.2)
+    r = size * 0.27
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(QColor(fg), 1.6, Qt.SolidLine, Qt.RoundCap))
+    p.drawEllipse(c, r, r)
+    p.drawLine(QPointF(c.x(), c.y() - r - 1.0), QPointF(c.x(), c.y() - r - 3.0))  # botão do topo
+    p.drawLine(c, QPointF(c.x() + r * 0.55, c.y() - r * 0.55))  # ponteiro
 
 
 def x_icon(p: QPainter, cx: float, cy: float, size: float, color: str) -> None:

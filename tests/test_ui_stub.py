@@ -94,6 +94,7 @@ def _install_stub():
     core.QUrl = MagicMock()
     core.QAbstractNativeEventFilter = QAbstractNativeEventFilter
     core.QPointF, core.QRectF = QPointF, QRectF
+    core.QBuffer, core.QByteArray, core.QIODevice = MagicMock(), MagicMock(), MagicMock()
     class QPainter:
         Antialiasing, TextAntialiasing, SmoothPixmapTransform = 1, 2, 4
         def __init__(self, *a): pass
@@ -105,7 +106,7 @@ def _install_stub():
 
     gui = types.ModuleType("PySide6.QtGui")
     gui.QPainter = QPainter
-    for n in ("QColor", "QFont", "QPen", "QPainterPath", "QBrush", "QLinearGradient", "QRadialGradient", "QGuiApplication", "QAction", "QActionGroup", "QIcon", "QPixmap", "QKeySequence", "QFontDatabase", "QDesktopServices"):
+    for n in ("QColor", "QFont", "QImage", "QPen", "QPainterPath", "QBrush", "QLinearGradient", "QRadialGradient", "QGuiApplication", "QAction", "QActionGroup", "QIcon", "QPixmap", "QKeySequence", "QFontDatabase", "QDesktopServices"):
         setattr(gui, n, MagicMock())
     wid = types.ModuleType("PySide6.QtWidgets")
     wid.QWidget = QWidget
@@ -567,6 +568,7 @@ class TestUiWithStub(unittest.TestCase):
     def test_drag_move_resize_and_commit(self):
         win = self.modules.create_module("inputs")
         win.setGeometry(100, 100, 300, 120)
+        win.chrome_rect = lambda *a: (0.0, 0.0, float(win.width()), float(win.height()))  # painel = janela inteira
         win.mousePressEvent(_Ev(150, 60, 250, 160))
         win.mouseMoveEvent(_Ev(150, 60, 277, 173))
         self.assertEqual(win._geom(), (100, 100, 300, 120))  # fora do modo de edição: ignorado
@@ -591,10 +593,17 @@ class TestUiWithStub(unittest.TestCase):
         self.assertEqual(win._geom(), (0, 0, 400, 300))  # a roda sozinha NÃO muda mais a escala
         win.wheelEvent(_Ev(delta=-120, mods=0x04000000))
         self.assertAlmostEqual(win.opacity, 0.95)  # Ctrl + roda continua sendo a transparência
-        # módulo sem escala fixa: arrastar o canto escala a janela inteira (proporção livre, como sempre)
-        win.mousePressEvent(_Ev(395, 295, 500, 400))
-        win.mouseMoveEvent(_Ev(395, 295, 600, 400, mods=0x08000000))
-        self.assertEqual(win._geom()[2:], (500, 300))
+        # módulo sem escala fixa: o quadrado vermelho abraça o desenho (360x300 dentro da janela 400x300, centralizado)
+        self.assertEqual(win.chrome_rect(), (20.0, 0.0, 360.0, 300.0))
+        win.mousePressEvent(_Ev(375, 295, 500, 400))  # canto inferior direito DO QUADRADO
+        win.mouseMoveEvent(_Ev(375, 295, 590, 400, mods=0x08000000))  # +90 px = +25%
+        x, y, w, h = win._geom()
+        self.assertEqual((w, h), (450, 375))  # a janela fica no formato do desenho, na nova escala
+        self.assertEqual((x, y), (20, 0))  # o canto de cima/esquerda do quadrado não saiu do lugar
+        self.assertEqual(win.chrome_rect(), (0.0, 0.0, 450.0, 375.0))  # quadrado = módulo, sem sobra
+        win.mouseReleaseEvent(_Ev())
+        win.mousePressEvent(_Ev(5, 5, 0, 0))  # clique perto do canto, mas o quadrado começa no 0: canto de cima
+        self.assertEqual(win._drag_mode, "tl")
 
     def test_slow_modules_repaint_at_their_own_rate_but_never_stay_stale(self):
         om = self.om
@@ -690,7 +699,7 @@ class TestUiWithStub(unittest.TestCase):
             vis = {mid: w.isVisible() for mid, w in mgr.windows.items()}
             self.assertEqual(vis, {"standings": True, "relative": True, "inputs": True,
                                "telemetry": False, "trackmap": True, "fuel": True, "damage": True, "tires": True,
-                               "spotter": True, "spotter_right": False, "radar": True, "delta": True, "gforce": True, "pace": True, "pit": True, "saver": True, "rivals": True, "weather": True, "forecast": True, "digflag": True, "status": True, "stint": False, "slipwheels": False})
+                               "spotter": True, "spotter_right": False, "radar": True, "delta": True, "gforce": True, "pace": True, "pit": True, "saver": True, "rivals": True, "weather": True, "forecast": True, "digflag": True, "status": True, "stint": False, "slipwheels": False, "wind": False, "brakes": False, "engine": False, "notes": False, "laps": False, "pitlimiter": False})
             self.assertEqual(store.get_active(), "Corrida")
             # dados chegam às janelas visíveis
             mgr._on_tick()
@@ -1569,6 +1578,500 @@ class TestUiWithStub(unittest.TestCase):
         self.assertTrue(titles(lambda w: [max(w)] + list(w[1:])))  # 1ª classe com NRG: o título aparece
         self.assertFalse(titles(lambda w: [max(w) - 50.0] + list(w[1:])))  # 1ª classe sem NRG: não aparece
 
+    def test_standings_tags_sit_beside_the_rows_outside_the_panel(self):
+        import time
+        from kerbhud.core.standings import get_standings_options
+        from kerbhud.core.tags import TAG_GUTTER, Tag
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("standings")
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 36
+        win.snapshot = d.poll()
+        win.options = {}
+        w_off = win.layout_size(1500.0, 900.0)[0]
+        win.options = {"tag_show": True}
+        w_on = win.layout_size(1500.0, 900.0)[0]
+        self.assertAlmostEqual(w_on - w_off, TAG_GUTTER * get_standings_options(win.options).driver_factor)
+        segs = win.panel_segments(1500.0, 900.0)
+        self.assertTrue(segs)  # o painel não cobre a faixa das etiquetas
+        self.assertTrue(all(wd <= w_on - TAG_GUTTER + 0.5 for _a, _b, wd in segs))
+        p = MagicMock(); win.paint_content(p, 1500.0, 900.0)
+        self.assertTrue(p.drawRect.called)  # bandeira quadriculada ondulando (quadradinhos)
+        self.assertTrue(win.is_animating)
+        row = type("R", (), {"tags": (Tag("finish"), Tag("black"), Tag("purple"), Tag("green"), Tag("pit_live", "12s"),
+                                      Tag("pit_last", "L6 32s")), "car": type("C", (), {"idx": 1})()})()
+        win._row_tags(MagicMock(), row, 0.0, 0.0, 150.0, 5.0)  # sem espaço para todas: corta o que não cabe, sem erro
+        win._row_tags(MagicMock(), type("R", (), {"tags": (), "car": row.car})(), 0.0, 0.0, 150.0, 5.0)
+
+    def test_standings_tags_follow_the_end_of_each_row_in_classes_without_nrg(self):
+        import time
+        from unittest import mock
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("standings")
+        d = _DP("lmu")
+        d._t0 = time.monotonic() - 34
+        win.snapshot = d.poll()
+        from kerbhud.core.model import CarStatus
+        for cls in {c.class_name for c in win.snapshot.cars}:  # um piloto de cada classe terminou (etiqueta FIN)
+            next(c for c in win.snapshot.cars if c.class_name == cls).status = CarStatus.FINISHED
+        win.options = {"tag_show": True, "columns": {"nrg": True}}
+        xs = []
+        orig = win._row_tags
+        with mock.patch.object(win, "_row_tags", lambda p, row, x0, *a: (xs.append(x0), orig(p, row, x0, *a))):
+            win.paint_content(MagicMock(), 1500.0, 900.0)
+        self.assertGreater(len(set(round(x, 1) for x in xs)), 1)  # classe sem NRG: etiquetas mais perto do fim da linha
+
+    def test_relative_edge_alert_flag_class_and_sample(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("relative")
+        clock = [100.0]
+        win._clock = lambda: clock[0]
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 44
+        win.snapshot = d.poll()
+        win.snapshot.session.flags = ["yellow"]
+        for side in ("top", "bottom", "left", "right", "center"):
+            for size in ("normal", "large"):
+                win.options = {"alert_show": True, "alert_side": side, "alert_size": size, "alert_style": "blink"}
+                p = MagicMock(); win.paint_content(p, 650.0, 400.0)
+                self.assertTrue(p.drawRoundedRect.called, (side, size))
+        win.snapshot.session.flags = ["checkered"]
+        win.options = {"alert_show": True}
+        win.paint_content(MagicMock(), 650.0, 400.0)
+        # sem nada para avisar: nenhuma faixa; ao mudar uma opção aparece o exemplo por alguns segundos
+        win.snapshot.session.flags = []
+        win.snapshot = type(win.snapshot)(connected=True, session=win.snapshot.session, cars=[], player_idx=None)
+        win.options = {"alert_show": True}
+        win.paint_content(MagicMock(), 650.0, 400.0)
+        win.options = {"alert_show": True, "alert_side": "bottom"}
+        p = MagicMock(); win.paint_content(p, 650.0, 400.0)
+        self.assertTrue(p.drawRoundedRect.called)  # exemplo
+        self.assertTrue(win.is_animating)
+        clock[0] += 10.0
+        win.paint_content(MagicMock(), 650.0, 400.0)  # acabou o exemplo, sem erro
+        win.options = {}
+        win.paint_content(MagicMock(), 650.0, 400.0)  # aviso desligado
+
+    def test_relative_panel_height_includes_the_alert_strips(self):
+        import time
+        from kerbhud.core.alerts import STRIP_T
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("relative")
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 20
+        win.snapshot = d.poll()
+        win.options = {}
+        h_off = win.layout_size(650.0, 2000.0)[1]
+        win.options = {"alert_show": True}
+        self.assertAlmostEqual(win.layout_size(650.0, 2000.0)[1], h_off + STRIP_T["normal"])
+        win.snapshot.session.flags = ["blue"]
+        p = MagicMock(); win.paint_content(p, 650.0, 2000.0)
+        rects = [c.args[0] for c in p.drawRoundedRect.call_args_list if c.args]
+        bottoms = [r.top() + r.height() for r in rects if hasattr(r, "top")]
+        self.assertLessEqual(max(bottoms), h_off + STRIP_T["normal"] + 1.0)  # nada desenhado abaixo do painel
+        px, py, pw, ph = win.panel_rect(650.0, 2000.0)  # o painel cobre só o módulo (a faixa fica na margem e entra um pouco)
+        from kerbhud.core.alerts import STRIP_EXT
+        self.assertAlmostEqual(py, STRIP_T["normal"] - STRIP_EXT)  # com a faixa ativa, sobe a parte que ela cobre
+        self.assertAlmostEqual(ph, h_off + STRIP_EXT)
+        win.options = {}
+        self.assertIsNone(win.panel_rect(650.0, 2000.0))
+
+    def test_relative_flag_and_class_share_one_strip_with_a_fade(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("relative")
+        clock = [100.0]
+        win._clock = lambda: clock[0]
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 44
+        win.snapshot = d.poll()
+        win.snapshot.session.flags = ["yellow"]
+        win.options = {"alert_show": True, "alert_side": "bottom", "alert_s": 5}
+        win.paint_content(MagicMock(), 650.0, 400.0)
+        win.options = {"alert_show": True, "alert_side": "bottom", "alert_s": 5}
+        p = MagicMock(); win.paint_content(p, 650.0, 400.0)
+        texts = [c.args[-1] for c in p.drawText.call_args_list if c.args and isinstance(c.args[-1], str)]
+        self.assertTrue(any("HYPER" in t or "LMP2" in t for t in texts), texts)  # a classe rápida
+        self.assertTrue(any("AMARELA" in t for t in texts), texts)  # e a bandeira, na MESMA faixa
+        self.assertEqual(win._split_mode, "on")
+        for _ in range(30):
+            clock[0] += 0.05
+            win.paint_content(MagicMock(), 650.0, 400.0)
+        self.assertGreater(min(win._pf, win._pc), 0.9)  # os dois avisos já estão por inteiro na faixa
+        first = win._split
+        for _ in range(5):  # a divisão se acomoda aos poucos (fade/empurra), sem pular
+            clock[0] += 0.1
+            win.paint_content(MagicMock(), 650.0, 400.0)
+        self.assertAlmostEqual(win._split, first, delta=0.05)  # já assentou, sem tremer
+        self.assertTrue(0.3 <= win._split <= 0.62)
+
+    def test_relative_alert_animates_in_and_out(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("relative")
+        clock = [100.0]
+        win._clock = lambda: clock[0]
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 20
+        win.snapshot = d.poll()
+        win.snapshot.session.flags = ["blue"]
+        win.options = {"alert_show": True, "alert_side": "left"}
+        win.paint_content(MagicMock(), 650.0, 400.0)
+        self.assertLess(win._vis, 0.05)  # acabou de aparecer: ainda quase invisível
+        vis = []
+        for _ in range(12):
+            clock[0] += 0.05
+            win.paint_content(MagicMock(), 650.0, 400.0)
+            vis.append(win._vis)
+        self.assertEqual(vis, sorted(vis))  # só cresce
+        self.assertGreater(vis[-1], 0.4)
+        self.assertTrue(win.is_animating)
+        win.snapshot.session.flags = []  # bandeira some: a faixa sai suavemente (ainda é desenhada por um instante)
+        win.snapshot = type(win.snapshot)(connected=True, session=win.snapshot.session, cars=win.snapshot.cars,
+                                          player_idx=win.snapshot.player_idx)
+        clock[0] += 0.05
+        p = MagicMock(); win.paint_content(p, 650.0, 400.0)
+        self.assertTrue(p.drawText.called)
+        for _ in range(60):
+            clock[0] += 0.1
+            win.paint_content(MagicMock(), 650.0, 400.0)
+        self.assertEqual(win._vis, 0.0)
+        self.assertIsNone(win._lf)
+        self.assertEqual((win._pf, win._pc), (0.0, 0.0))
+
+    def test_relative_flag_leaving_a_shared_strip_fades_instead_of_cutting(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("relative")
+        clock = [100.0]
+        win._clock = lambda: clock[0]
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 44
+        win.snapshot = d.poll()
+        win.snapshot.session.flags = ["yellow"]
+        win.options = {"alert_show": True, "alert_side": "top", "alert_s": 5}
+        win.paint_content(MagicMock(), 650.0, 400.0)
+        for _ in range(40):
+            clock[0] += 0.05
+            win.paint_content(MagicMock(), 650.0, 400.0)
+        both = win._split
+        win.snapshot.session.flags = []  # a bandeira sai, o aviso da classe continua
+        win.snapshot = type(win.snapshot)(connected=True, session=win.snapshot.session, cars=win.snapshot.cars,
+                                          player_idx=win.snapshot.player_idx)
+        clock[0] += 0.05
+        p = MagicMock(); win.paint_content(p, 650.0, 400.0)
+        texts = [c.args[-1] for c in p.drawText.call_args_list if c.args and isinstance(c.args[-1], str)]
+        self.assertTrue(any("AMARELA" in t for t in texts), texts)  # ainda desenhada enquanto sai
+        self.assertLess(abs(win._split - both), 0.2)  # a divisão não pulou de uma vez
+        for _ in range(60):
+            clock[0] += 0.05
+            win.paint_content(MagicMock(), 650.0, 400.0)
+        self.assertGreater(win._split, 0.95)  # a classe ocupou a faixa toda
+        self.assertLess(win._pf, 0.05)  # e a bandeira some por completo
+
+    def test_relative_alert_exit_runs_to_the_end_and_reentry_starts_at_zero(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        win = self.modules.create_module("relative")
+        clock = [100.0]
+        win._clock = lambda: clock[0]
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 20
+        win.snapshot = d.poll()
+        win.options = {"alert_show": True, "alert_side": "top"}
+        win.snapshot.session.flags = ["blue"]
+        for _ in range(60):
+            clock[0] += 0.03
+            win.paint_content(MagicMock(), 650.0, 400.0)
+        self.assertEqual(win._vis, 1.0)
+        win.snapshot.session.flags = []
+        seen = []
+        for _ in range(80):
+            clock[0] += 0.03
+            win.paint_content(MagicMock(), 650.0, 400.0)
+            seen.append(win._vis)
+        self.assertEqual(win._vis, 0.0)
+        # a saída desce continuamente até perto de zero (sem sumir no meio)
+        small = [v for v in seen if v > 0.0]
+        self.assertLess(min(small), 0.1)
+        self.assertTrue(all(b <= a + 1e-9 for a, b in zip(seen, seen[1:])))
+        win.snapshot.session.flags = ["blue"]
+        clock[0] += 0.03
+        win.paint_content(MagicMock(), 650.0, 400.0)
+        self.assertLess(win._vis, 0.1)
+
+    def test_header_and_footer_items_follow_the_chosen_order(self):
+        """Relative e Standings: itens escolhidos aparecem na ordem; o último encosta na direita; sem dado, some."""
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 20
+        snap = d.poll()
+        win = self.modules.create_module("relative")
+        win.options = {"header_items": ["oil", "tc", "bias"], "footer_items": ["track_time", "grip", "abs"]}
+        win.update_snapshot(snap)
+        w, h = win.design_size()
+        p = MagicMock(); win.paint_content(p, w, h)
+        calls = self._draw_calls(p)
+        texts = [t for _r, t in calls]
+        for lab in ("Oil", "TC", "BB", "Grip", "ABS"):
+            self.assertIn(lab, texts)
+        self.assertNotIn("SOF", texts)  # tirado da lista
+        oil, bb = self._find(calls, "Oil"), self._find(calls, "BB")
+        self.assertLess(oil.left(), bb.left())  # na ordem escolhida
+        self.assertGreater(bb.left(), w * 0.5)  # o último encosta na direita
+        snap.aids = None  # o simulador não informa: os itens somem
+        win.update_snapshot(snap)
+        p = MagicMock(); win.paint_content(p, w, h)
+        self.assertNotIn("Oil", self._texts(p))
+        win.options = {"footer_items": []}  # sem itens no rodapé: ele some e o painel fica mais baixo
+        self.assertLess(win.design_size()[1], h)
+        st = self.modules.create_module("standings")
+        st.options = {"show_profile": False, "footer_items": ["local_time", "circuit"], "header_items": ["humidity", "lap"]}
+        st.snapshot = snap
+        p = MagicMock(); st.paint_content(p, *st.design_size())
+        t = self._texts(p)
+        self.assertIn("Local", t)
+        self.assertIn(snap.session.track_name, t)
+
+    def test_config_window_has_header_and_footer_lists(self):
+        import kerbhud.ui.settings_dialog as sd
+        mgr = MagicMock()
+        mgr.layout.modules = {"relative": MagicMock(options={"header_items": ["sof"]})}
+        dlg = sd.ModuleConfigDialog(mgr, "relative")
+        self.assertTrue(hasattr(dlg, "tabs"))
+
+    def test_wind_monitor_classic_and_bar(self):
+        """Clima e Vento: bússola + itens nos dois visuais; o painel encolhe sem dados; garagem/replay; fundo/dados."""
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 20
+        snap = d.poll()
+        win = self.modules.create_module("wind")
+        win.update_snapshot(snap)
+        for design in ("classic", "bar"):
+            win.options = {"design": design, "bg_pct": 40, "data_pct": 70}
+            dw, dh = win.design_size()
+            p = MagicMock(); win.paint_content(p, dw, dh)
+            t = self._texts(p)
+            self.assertIn("km/h", t, design)
+            for lab in ("CHUVA", "UMIDADE", "VENTO", "BORRACHA"):
+                self.assertIn(lab, t, design)
+            self.assertTrue(any(x in t for x in ("Seca", "Quase seca", "Pouco molhada", "Molhada", "Muito molhada")))
+            self.assertIn("N", t)  # pontos cardeais (o DEMO tem norte, como o iRacing)
+            self.assertAlmostEqual(win.panel_alpha(), 0.4)
+            self.assertAlmostEqual(p.setOpacity.call_args_list[0].args[0], 0.7, places=3)
+        win.options = {"compass": "arrow"}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertNotIn("N", self._texts(p))
+        snap.weather.wind_ms = None  # sem vento: só as linhas; o painel fica mais baixo
+        win.options = {}
+        dw, dh = win.design_size()
+        self.assertLess(win.layout_size(dw, dh)[1], dh - 100)
+        snap.weather = None
+        p = MagicMock(); win.paint_content(p, dw, dh)
+        self.assertIn("Sem dados de clima", self._texts(p))
+        snap.is_demo, snap.in_garage = False, True
+        win.options = {"show_garage": False}
+        self.assertTrue(win.hidden_by_state(snap))
+        from kerbhud.ui.windmon_module import _ang_step
+        self.assertAlmostEqual(_ang_step(350.0, 10.0, 0.5), 0.0)  # pelo caminho curto (passa pelo norte)
+        self.assertEqual(_ang_step(None, 30.0, 0.1), 30.0)
+
+    def test_obs_link_controller_renders_only_what_obs_asks(self):
+        """Link de OBS: desenha só os módulos pedidos, em branco quando o módulo estaria escondido; "só no OBS" tira
+        as janelas da tela mas elas continuam recebendo dados."""
+        from unittest import mock
+        import kerbhud.ui.obs_link as ol
+        from kerbhud.core import obslink as OL
+        om = self.om
+        om.current_screens = lambda: ([self.ScreenInfo("S1", 0, 0, 1920, 1080)], "S1")
+        engine = MagicMock(); engine.latest.return_value = self.snap
+        with tempfile.TemporaryDirectory() as d:
+            store = self.LayoutStore(Path(d) / "layouts")
+            store.ensure_defaults()
+            mgr = om.OverlayManager(engine, store, {"ui_hz": 30})
+            mgr.load_active()
+            settings = {"obs_enabled": True, "obs_port": 1, "obs_hide_screen": True}
+            saved = {}
+            with mock.patch.object(OL.ObsServer, "start", lambda self, port: setattr(self, "_srv", object()) or
+                                   setattr(self, "port", port)), mock.patch.object(OL.ObsServer, "stop", lambda self: None):
+                ctrl = ol.ObsController(mgr, settings, lambda k, v: saved.update({k: v}))
+                self.assertTrue(mgr.obs_hide_screen)
+                w = mgr.windows["relative"]
+                self.assertTrue(w.fading_out or not w.isVisible())  # só no OBS: some da tela (com fade)
+                ctrl.interest.touch("relative")
+                ctrl.interest.touch("wind")  # escondido no layout: quadro transparente
+                with mock.patch.object(ol, "png_bytes", lambda img: b"IMG"):
+                    ctrl._render()
+                    ctrl.flush()
+                self.assertEqual(ctrl.frames.get("relative"), b"IMG")
+                calls = []
+                win = mgr.windows["relative"]
+                orig = win.render_image
+                win.render_image = lambda *a: calls.append(a) or orig(*a)
+                win.is_animating = win.fast_anim = False
+                with mock.patch.object(ol, "png_bytes", lambda img: b"IMG2"):
+                    ctrl._render()  # nada mudou: não redesenha (reaproveita o último quadro)
+                    ctrl.flush()
+                self.assertEqual(calls, [])
+                self.assertEqual(ctrl.frames.get("relative"), b"IMG")
+                self.assertEqual(ctrl.frames.get("wind"), OL.BLANK_PNG)
+                self.assertEqual(mgr.obs_active, {"relative", "wind"})
+                ids = {m["id"] for m in ctrl.frames.layout()["modules"]}
+                self.assertIn("relative", ids)
+                self.assertNotIn("wind", ids)
+                mgr._last_snap = None
+                mgr._on_tick()  # a janela escondida pelo "só no OBS" continua recebendo os dados
+                self.assertIs(mgr.windows["relative"].snapshot, self.snap)
+                ctrl.set_option("obs_enabled", False)
+                self.assertEqual(saved["obs_enabled"], False)
+                self.assertFalse(mgr.obs_hide_screen)
+                self.assertFalse(w.fading_out)  # volta para a tela
+            dlg = ol.ObsDialog(ctrl)
+            self.assertTrue(hasattr(dlg, "links"))
+
+    def test_brakes_module_paints_wheels_pedal_and_last_braking(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        d = _DP("corrida")
+        win = self.modules.create_module("brakes")
+        base = time.monotonic()
+        for k in range(200):
+            d._t0 = base - (10 + k * 0.1)
+            s = d.poll()
+            s.timestamp = 1000 + k * 0.1
+            win.update_snapshot(s)
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        t = self._texts(p)
+        for lab in ("FREIOS", "PEDAL", "ABS", "LOCK", "ÚLTIMA FREADA", "FREADAS ANTERIORES"):
+            self.assertIn(lab, t)
+        self.assertTrue(any(x.endswith("°C") for x in t))
+        self.assertTrue(any(x.startswith("BB ") for x in t))
+        self.assertTrue(any(x.endswith(" G") for x in t))
+        win.options = {"b_history": False, "b_last": False}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertNotIn("ÚLTIMA FREADA", self._texts(p))
+
+    def test_powertrain_module_engine_hybrid_and_graph(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        d = _DP("corrida")
+        win = self.modules.create_module("engine")
+        base = time.monotonic()
+        for k in range(100):
+            d._t0 = base - k * 0.2
+            s = d.poll()
+            s.timestamp = 1000 + k * 0.2
+            win.update_snapshot(s)
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        t = self._texts(p)
+        for lab in ("MOTOR + HÍBRIDO", "ÁGUA", "ÓLEO", "TURBO", "HÍBRIDO", "MAPA 3/5"):
+            self.assertIn(lab, t)
+        self.assertTrue(any(x.endswith(" kW") for x in t))
+        self.assertTrue(any(x.startswith("BATERIA ·") for x in t))
+        s.hybrid = None  # carro sem híbrido: só o motor, e o painel encolhe
+        win.update_snapshot(s)
+        dw, dh = win.design_size()
+        self.assertLess(win.layout_size(dw, dh)[1], dh - 150)
+        p = MagicMock(); win.paint_content(p, dw, dh)
+        self.assertIn("MOTOR", self._texts(p))
+
+    def test_red_square_hugs_the_panel_and_scales_from_it(self):
+        """O quadrado vermelho segue o painel (não a janela); fora dele só move; puxar o canto dele muda a escala e
+        o canto oposto fica parado."""
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        d = _DP("corrida")
+        d._t0 = time.monotonic() - 20
+        snap = d.poll()
+        snap.weather.wind_ms = None  # sem vento: o painel fica bem mais baixo que a janela
+        win = self.modules.create_module("wind")
+        win.update_snapshot(snap)
+        dw, dh = win.design_size()
+        win.setGeometry(100, 100, int(dw), int(dh))
+        x, y, cw, ch = win.chrome_rect()
+        self.assertEqual((x, y, cw), (0.0, 0.0, dw))
+        self.assertLess(ch, dh - 150)
+        win.set_edit_mode(True)
+        p = MagicMock(); win._paint_edit_chrome(p, int(dw), int(dh))
+        rr = p.drawRoundedRect.call_args_list[0].args[0]
+        self.assertAlmostEqual(rr.height(), ch - 2)  # a moldura tracejada tem a altura do painel
+        win.mousePressEvent(_Ev(int(dw / 2), int(ch) + 60, 0, 0))  # abaixo do painel: margem transparente
+        self.assertEqual(win._drag_mode, "move")
+        win.mouseReleaseEvent(_Ev())
+        win.mousePressEvent(_Ev(int(cw) - 3, int(ch) - 3, 500, 500))  # canto de baixo/direita do quadrado
+        self.assertEqual(win._drag_mode, "br")
+        win.mouseMoveEvent(_Ev(0, 0, 500 + int(cw * 0.5), 500, mods=0x08000000))  # +50%
+        gx, gy, gw, gh = win._geom()
+        self.assertEqual((gx, gy), (100, 100))
+        self.assertAlmostEqual(gw, dw * 1.5, delta=1)
+        self.assertAlmostEqual(gh, dh * 1.5, delta=1)
+
+    def test_track_notes_module_and_dialog(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        import kerbhud.ui.notes_module as nm
+        d = _DP("corrida")
+        win = self.modules.create_module("notes")
+        base = time.monotonic()
+        texts = set()
+        for k in range(0, 1500):
+            d._t0 = base - k * 0.1
+            win.update_snapshot(d.poll())
+            if k % 25 == 0 and win._corners:
+                p = MagicMock(); win.paint_content(p, *win.design_size())
+                texts |= set(self._texts(p))
+        self.assertTrue(win._corners)  # o DEMO gravou a volta na memória
+        self.assertIn("NOTAS DE PISTA", texts)
+        self.assertTrue(any(t.startswith("C") and t[1:].isdigit() for t in texts))  # selo da curva
+        self.assertTrue(any(t in nm.TN.DEMO_NOTES.corners.values() for t in texts))
+        mgr = MagicMock()
+        mgr._last_snap = d.poll()
+        mgr.ctx = MagicMock(tracks_dir=None)
+        dlg = nm.NotesDialog(mgr)  # DEMO: só o aviso de que as notas são de exemplo
+        self.assertEqual(dlg.edits, {})
+
+    def test_lap_history_module(self):
+        import time
+        from kerbhud.providers.demo import DemoProvider as _DP
+        d = _DP("corrida")
+        win = self.modules.create_module("laps")
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertIn("— nenhuma volta completa ainda —", self._texts(p))
+        base = time.monotonic()
+        for k in range(0, 2000):
+            d._t0 = base - k * 0.1
+            win.update_snapshot(d.poll())
+        self.assertGreaterEqual(len(win.book.laps), 2)
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        t = self._texts(p)
+        for lab in ("HISTÓRICO DE VOLTAS", "VOLTA", "TEMPO", "S1", "COMB.", "MELHOR"):
+            self.assertIn(lab, t)
+        win.options = {"c_sectors": False, "show_stats": False}
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertNotIn("S1", self._texts(p))
+
+    def test_pit_limiter_module(self):
+        from kerbhud.core.model import CarState, CarStatus, Inputs, SessionState, Snapshot
+        win = self.modules.create_module("pitlimiter")
+        me = CarState(idx=1, is_player=True, status=CarStatus.PITS)
+        s = Snapshot(connected=True, cars=[me], player_idx=1, session=SessionState(active=True, pit_limit_kph=60.0),
+                     inputs=Inputs(speed_ms=50 / 3.6, pit_limiter=False))
+        win.update_snapshot(s)
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        t = self._texts(p)
+        self.assertIn("LIGUE O LIMITADOR!", t)
+        self.assertIn("/ 60 km/h", t)
+        s.inputs.pit_limiter = True
+        p = MagicMock(); win.paint_content(p, *win.design_size())
+        self.assertIn("LIMITADOR LIGADO", self._texts(p))
+        me.status = CarStatus.RUNNING
+        s.inputs.pit_limiter = False
+        self.assertTrue(win.hidden_by_state(s))  # fora dos boxes: some
+
     def test_move_overlay_to_another_monitor(self):
         om = self.om
         screens = [self.ScreenInfo("S1", 0, 0, 1920, 1080), self.ScreenInfo("S2", 1920, 0, 1920, 1080)]
@@ -1761,7 +2264,7 @@ class TestUiWithStub(unittest.TestCase):
         t = self._texts(p)
         self.assertIn("+1L", t)  # carro uma volta à frente
         self.assertIn("PIT", t)
-        self.assertGreater(p.drawRect.call_count, 8)  # contorno extra da disputa direta
+        self.assertGreaterEqual(p.drawRect.call_count, 8)  # contorno extra da disputa direta (o rodapé agora é arredondado)
 
     def _fake_clock(self):
         class Clock:
@@ -1860,14 +2363,15 @@ class TestUiWithStub(unittest.TestCase):
         x_icons = []
         orig_x = icons.x_icon
         icons.x_icon = lambda p, cx, cy, size, color: x_icons.append(cx)
-        orig_color = sm.QColor
-        sm.QColor = type("C", (), {"__init__": lambda self, n="": setattr(self, "name", n),
-                                   "setAlphaF": lambda self, a: None})
+        from kerbhud.ui import barpaint as bp
+        orig_color, orig_bp = sm.QColor, bp.QColor
+        sm.QColor = bp.QColor = type("C", (), {"__init__": lambda self, n="": setattr(self, "name", n),
+                                               "setAlphaF": lambda self, a: None})
         p = self._painter8()
         try:
             win.paint_content(p, *win.design_size())
         finally:
-            icons.x_icon, sm.QColor = orig_x, orig_color
+            icons.x_icon, sm.QColor, bp.QColor = orig_x, orig_color, orig_bp
         calls = self._draw_calls(p)
         me = self.snap.player()
         lap_text = next(t for _r, t in calls if t.startswith(f"{me.laps_completed + 1}/~"))
@@ -1894,14 +2398,15 @@ class TestUiWithStub(unittest.TestCase):
         x_icons = []
         orig_x = icons.x_icon
         icons.x_icon = lambda p, cx, cy, size, color: x_icons.append(cx)
-        orig_color = rm.QColor
-        rm.QColor = type("C", (), {"__init__": lambda self, n="": setattr(self, "name", n),
-                                   "setAlphaF": lambda self, a: None})
+        from kerbhud.ui import barpaint as bp
+        orig_color, orig_bp = rm.QColor, bp.QColor
+        rm.QColor = bp.QColor = type("C", (), {"__init__": lambda self, n="": setattr(self, "name", n),
+                                               "setAlphaF": lambda self, a: None})
         p = self._painter8()
         try:
             win.paint_content(p, *win.design_size())
         finally:
-            icons.x_icon, rm.QColor = orig_x, orig_color
+            icons.x_icon, rm.QColor, bp.QColor = orig_x, orig_color, orig_bp
         calls = self._draw_calls(p)
         race, clock = self._find(calls, "RACE"), self._find(calls, "00:15:00 / 00:45:00")
         self.assertLessEqual(clock.left() - (race.left() + 8 * 4), 8)  # tempo logo depois de "RACE"
@@ -2265,6 +2770,7 @@ class TestUiWithStub(unittest.TestCase):
         win = self.modules.create_module("inputs")
         win.options = {"scale": 0.0005}
         win.setGeometry(0, 0, 600, 120)
+        win.chrome_rect = lambda *a: (0.0, 0.0, float(win.width()), float(win.height()))  # painel = janela inteira
         win.set_edit_mode(True)
         before = dict(win.options)
         win.wheelEvent(_Ev(delta=120))
@@ -2374,6 +2880,7 @@ class TestUiWithStub(unittest.TestCase):
         win = self.modules.create_module("standings")
         win.options = {"scale": 0.0005}
         win.setGeometry(100, 100, 900, 500)
+        win.chrome_rect = lambda *a: (0.0, 0.0, float(win.width()), float(win.height()))  # painel = janela inteira
         win.set_edit_mode(True)
         win.mousePressEvent(_Ev(895, 250, 995, 350))  # borda direita
         win.mouseMoveEvent(_Ev(895, 250, 695, 350, mods=0x08000000))  # arrasta 300 px para a esquerda, sem snap
@@ -3192,7 +3699,9 @@ class TestUiWithStub(unittest.TestCase):
         win.options = {"temps": "both"}
         win.update_snapshot(snap)
         p = MagicMock(); win.paint_content(p, *win.design_size())
-        self.assertTrue(any("Trk" in x and "Air" in x for x in self._texts(p)))
+        t = self._texts(p)
+        self.assertIn("Trk", t)  # temperatura da pista e do ar, cada uma com o seu rótulo
+        self.assertIn("Air", t)
         win.options = {}
         p = MagicMock(); win.paint_content(p, *win.design_size())
         self.assertFalse(any("Trk" in x for x in self._texts(p)))

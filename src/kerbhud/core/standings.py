@@ -25,7 +25,7 @@ from .classes import class_style, license_color
 from .irating import IR_STYLES, format_ir, projected_changes, sof
 from .model import CarState, CarStatus, Snapshot
 from .sessioninfo import SessionBar, build_session_bar
-from . import carstats, laphistory, numfmt, standings_struct
+from . import carstats, laphistory, numfmt, standings_struct, tags as tagmod
 from .textfmt import format_gap, format_laptime, format_remaining, is_race  # noqa: F401 (reexportados)
 
 T = TypeVar("T")
@@ -124,6 +124,12 @@ class StandingsOptions:
     struct: standings_struct.StructOpts = standings_struct.StructOpts()  # favoritos, espaço entre classes, cabeçalho, sessões
     compact: bool = False  # visual compacto: colunas mais estreitas (módulo menos largo)
     times_after_lap_race: bool = False  # corrida: colunas de tempo escondidas até alguém completar uma volta
+    tags: tagmod.TagOpts = tagmod.TagOpts()  # etiquetas por piloto (coluna "Etiquetas")
+
+    @property
+    def show_footer(self) -> bool:
+        """Rodapé: meu perfil e/ou os itens escolhidos para ele."""
+        return self.show_profile or bool(self.struct.footer_items)
 
     @property
     def header_factor(self) -> float:
@@ -178,7 +184,8 @@ def get_standings_options(options: dict) -> StandingsOptions:
                             o.get("ir_anim", True) is not False,
                             o.get("times_after_lap", True) is not False,
                             numfmt.get_text_format(o), laphistory.get_lap_style(o),
-                            standings_struct.get_struct(o, COLUMN_KEYS, DEFAULT_COLUMNS), o.get("compact") is True, o.get("times_after_lap_race") is True)
+                            standings_struct.get_struct(o, COLUMN_KEYS, DEFAULT_COLUMNS), o.get("compact") is True, o.get("times_after_lap_race") is True,
+                            tagmod.get_tag_options(o))
 
 
 def sanitize_order(raw) -> tuple:
@@ -226,11 +233,11 @@ def column_layout(opts: StandingsOptions) -> list[ColumnSpec]:
 def standings_design_size(options: dict) -> tuple[float, float]:
     opts = get_standings_options(options)
     cols = column_layout(opts)
-    width = (cols[-1].x + cols[-1].w + PAD) * opts.driver_factor
+    width = (cols[-1].x + cols[-1].w + PAD + tagmod.gutter_units(opts.tags)) * opts.driver_factor
     # tamanho "natural": minha classe (cabeçalho + topo + corte + em volta) e, de exemplo, 2 outras classes
     other = (1 + opts.other_top + opts.other_around) if (opts.other_top + opts.other_around) else 0
     rows = min(1 + opts.top_rows + (1 if opts.top_rows else 0) + opts.around_rows + 2 * other, MAX_AUTO_ROWS)
-    height = opts.top_h + rows * opts.row_h + (FOOTER_H if opts.show_profile else 0.0) + PAD_BOTTOM
+    height = opts.top_h + rows * opts.row_h + (FOOTER_H if opts.show_footer else 0.0) + PAD_BOTTOM
     return width, height
 
 
@@ -290,7 +297,7 @@ def fit_columns(opts: StandingsOptions, avail_w: float) -> list[ColumnSpec]:
 
 def fit_rows(opts: StandingsOptions, avail_h: float) -> int:
     """Quantas linhas (cabeçalhos de classe incluídos) cabem na altura disponível; o teto é MAX_AUTO_ROWS."""
-    footer = FOOTER_H if opts.show_profile else 0.0
+    footer = FOOTER_H if opts.show_footer else 0.0
     fit = int((avail_h - opts.top_h - footer - PAD_BOTTOM) // opts.row_h)
     cap = MAX_AUTO_ROWS  # o teto de linhas agora vem de Rows/Multiclass (topo + em volta), não de um número fixo
     return max(MIN_ROWS, min(cap, fit))
@@ -338,6 +345,7 @@ class StandingsRow:
     integrity: Optional[float] = None  # 0..100, só o carro do piloto local (dano por região); None = desconhecido
     pos_gain: Optional[int] = None  # posições ganhas (+) / perdidas (-) no último minuto
     favorite: bool = False  # piloto favorito (opção "Favoritos"): destacado e sempre visível
+    tags: tuple = ()  # etiquetas do piloto (coluna "Etiquetas"), ver core/tags.py
 
 
 @dataclass
@@ -570,7 +578,7 @@ def ranked_by_time(cars: Sequence[CarState]) -> list[CarState]:
 def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optional[dict[int, int]] = None,
                     flags: Optional[FlagResolver] = None, gains: Optional[dict] = None,
                     hist: Optional[laphistory.LapHistory] = None,
-                    stats: Optional[carstats.CarStats] = None) -> StandingsView:
+                    stats: Optional[carstats.CarStats] = None, pit: Optional[tagmod.PitTimer] = None) -> StandingsView:
     race = is_race(snap.session.session_type)
     view = StandingsView(scope=opts.scope, mode="race" if race else "best", bar=build_session_bar(snap))
     pos_changes = pos_changes or {}
@@ -609,6 +617,8 @@ def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optiona
     tf_leader = numfmt.leader(tf)
     tfi_leader = numfmt.leader(tfi)
     favs = opts.struct.favorites
+    want_tags = opts.tags.show
+    overall_best = tagmod.session_best(snap) if want_tags else None
 
     for class_name, cars in ordered:
         style = class_style(class_name, next((c.class_color for c in cars if c.class_color), None), snap.sim)
@@ -664,6 +674,8 @@ def build_standings(snap: Snapshot, opts: StandingsOptions, pos_changes: Optiona
                 integrity=car_integrity(snap) if c.is_player else None,
                 pos_gain=stats.pos_change(c, snap.timestamp) if stats else None,
                 favorite=standings_struct.is_favorite(c, favs),
+                tags=(tagmod.tags_for(c, _TAGS.get(c.status, ""), "pb" if ((gains or {}).get(c.idx) is not None and (gains or {})[c.idx] < -0.0005) else "",
+                                      overall_best, pit, opts.tags, snap.timestamp) if want_tags else ()),
                 tire_rear=(c.tire_rear if opts.tire_axles and c.tire_rear and c.tire_rear != c.tire else None),
                 tire_letters=tire_letters(c) if (opts.tire_style == "letters" and c.tire) else "",
                 badge=(badges.slug(snap.profile.contact_badge) if c.is_player and snap.profile.contact_badge
